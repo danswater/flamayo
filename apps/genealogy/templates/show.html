@@ -21,6 +21,7 @@
   <dl class="divide-y divide-border-subtle [&>div]:grid [&>div]:grid-cols-[8rem_minmax(0,1fr)] [&>div]:gap-4 [&>div]:px-form-pad [&>div]:py-2.5 [&_dt]:text-muted [&_dd]:break-words">
     <div><dt>Surname</dt><dd>{{ person.surname }}</dd></div>
     <div><dt>Given name</dt><dd>{{ person.given_name }}</dd></div>
+    <div><dt>Gender</dt><dd>{{ person.gender.label() }}</dd></div>
     <div><dt>Birthdate</dt><dd>{% call m::date(person.birthdate) %}{% endcall %}</dd></div>
     <div><dt>Deathdate</dt><dd>{% call m::date(person.deathdate) %}{% endcall %}</dd></div>
     <div><dt>Created</dt><dd class="text-fg-secondary tabular-nums">{{ person.created_at.format("%Y-%m-%d %H:%M UTC") }}</dd></div>

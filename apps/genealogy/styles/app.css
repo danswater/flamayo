@@ -134,6 +134,22 @@
   .avatar {
     @apply inline-grid size-avatar shrink-0 place-items-center rounded-full bg-avatar-bg text-avatar font-semibold text-accent-text;
   }
+  /* Segmented control: native radios inside labels, so it works without JS and with arrow keys. */
+  .segmented {
+    @apply flex w-full gap-0.5 rounded-md border border-border bg-sidebar p-0.5 aria-[invalid=true]:border-danger;
+  }
+  .segmented label {
+    @apply relative flex-1 cursor-pointer rounded-sm px-2 py-1 text-center whitespace-nowrap text-fg-secondary;
+  }
+  .segmented input {
+    @apply pointer-events-none absolute opacity-0;
+  }
+  .segmented label:has(input:checked) {
+    @apply bg-surface font-medium text-fg ring-1 ring-border;
+  }
+  .segmented label:has(input:focus-visible) {
+    @apply outline-2 outline-offset-1 outline-accent;
+  }
 }
 
 @layer components {

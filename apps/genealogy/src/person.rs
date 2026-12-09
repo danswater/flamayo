@@ -125,12 +125,79 @@ impl<'r> Decode<'r, Sqlite> for PartialDate {
     }
 }
 
+/// A person's gender, stored as a GEDCOM SEX code (`M`, `F` or `U`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Gender {
+    Male,
+    Female,
+    #[default]
+    Unknown,
+}
+
+impl Gender {
+    /// Every value, in the order the form shows them.
+    pub const ALL: [Gender; 3] = [Gender::Male, Gender::Female, Gender::Unknown];
+
+    /// Parse a stored or submitted code: exactly `M`, `F` or `U`.
+    pub fn from_code(code: &str) -> Option<Self> {
+        match code {
+            "M" => Some(Self::Male),
+            "F" => Some(Self::Female),
+            "U" => Some(Self::Unknown),
+            _ => None,
+        }
+    }
+
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::Male => "M",
+            Self::Female => "F",
+            Self::Unknown => "U",
+        }
+    }
+
+    pub fn label(&self) -> &'static str {
+        match self {
+            Self::Male => "Male",
+            Self::Female => "Female",
+            Self::Unknown => "Unknown",
+        }
+    }
+
+    pub fn is_unknown(&self) -> bool {
+        *self == Self::Unknown
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("unknown gender code {0:?}")]
+pub struct GenderCodeError(String);
+
+// Stored as TEXT: decode through `String`, encode by binding `code()` in the repo.
+impl Type<Sqlite> for Gender {
+    fn type_info() -> SqliteTypeInfo {
+        <String as Type<Sqlite>>::type_info()
+    }
+
+    fn compatible(ty: &SqliteTypeInfo) -> bool {
+        <String as Type<Sqlite>>::compatible(ty)
+    }
+}
+
+impl<'r> Decode<'r, Sqlite> for Gender {
+    fn decode(value: SqliteValueRef<'r>) -> Result<Self, BoxDynError> {
+        let s = <String as Decode<Sqlite>>::decode(value)?;
+        Ok(Gender::from_code(&s).ok_or(GenderCodeError(s))?)
+    }
+}
+
 /// A stored person.
 #[derive(Debug, Clone, FromRow)]
 pub struct Person {
     pub id: i64,
     pub surname: String,
     pub given_name: String,
+    pub gender: Gender,
     pub birthdate: Option<PartialDate>,
     pub deathdate: Option<PartialDate>,
     pub created_at: DateTime<Utc>,
@@ -155,6 +222,9 @@ pub struct PersonForm {
     pub surname: String,
     #[serde(default)]
     pub given_name: String,
+    /// A gender code; empty (or missing) means Unknown.
+    #[serde(default)]
+    pub gender: String,
     #[serde(default)]
     pub birthdate: String,
     #[serde(default)]
@@ -166,8 +236,19 @@ impl From<&Person> for PersonForm {
         Self {
             surname: p.surname.clone(),
             given_name: p.given_name.clone(),
+            gender: p.gender.code().to_owned(),
             birthdate: p.birthdate.map(|d| d.to_string()).unwrap_or_default(),
             deathdate: p.deathdate.map(|d| d.to_string()).unwrap_or_default(),
+        }
+    }
+}
+
+impl PersonForm {
+    /// Whether the radio for `gender` should be checked: the submitted code, with empty meaning Unknown.
+    pub fn gender_checked(&self, gender: &Gender) -> bool {
+        match self.gender.as_str() {
+            "" => gender.is_unknown(),
+            code => code == gender.code(),
         }
     }
 }
@@ -177,6 +258,7 @@ impl From<&Person> for PersonForm {
 pub struct NewPerson {
     pub surname: String,
     pub given_name: String,
+    pub gender: Gender,
     pub birthdate: Option<PartialDate>,
     pub deathdate: Option<PartialDate>,
 }
@@ -186,6 +268,7 @@ pub struct NewPerson {
 pub struct FieldErrors {
     pub surname: Option<String>,
     pub given_name: Option<String>,
+    pub gender: Option<String>,
     pub birthdate: Option<String>,
     pub deathdate: Option<String>,
 }
@@ -194,6 +277,7 @@ impl FieldErrors {
     pub fn is_empty(&self) -> bool {
         self.surname.is_none()
             && self.given_name.is_none()
+            && self.gender.is_none()
             && self.birthdate.is_none()
             && self.deathdate.is_none()
     }
@@ -203,6 +287,7 @@ impl FieldErrors {
         [
             &self.surname,
             &self.given_name,
+            &self.gender,
             &self.birthdate,
             &self.deathdate,
         ]
@@ -225,6 +310,14 @@ fn validate_name(raw: &str, label: &str) -> Result<String, String> {
     }
 }
 
+fn validate_gender(raw: &str) -> Result<Gender, String> {
+    match raw {
+        "" => Ok(Gender::Unknown),
+        code => Gender::from_code(code)
+            .ok_or_else(|| "Gender must be Male, Female or Unknown.".to_owned()),
+    }
+}
+
 fn validate_date(raw: &str, label: &str, today: NaiveDate) -> Result<Option<PartialDate>, String> {
     let s = raw.trim();
     if s.is_empty() {
@@ -243,6 +336,7 @@ pub fn validate(form: &PersonForm, today: NaiveDate) -> Result<NewPerson, FieldE
     let surname = validate_name(&form.surname, "Surname").map_err(|e| errors.surname = Some(e));
     let given_name =
         validate_name(&form.given_name, "Given name").map_err(|e| errors.given_name = Some(e));
+    let gender = validate_gender(&form.gender).map_err(|e| errors.gender = Some(e));
     let birthdate =
         validate_date(&form.birthdate, "Birthdate", today).map_err(|e| errors.birthdate = Some(e));
     let deathdate =
@@ -254,11 +348,14 @@ pub fn validate(form: &PersonForm, today: NaiveDate) -> Result<NewPerson, FieldE
         errors.deathdate = Some("Deathdate must be on or after the birthdate.".to_owned());
     }
 
-    match (surname, given_name, birthdate, deathdate) {
-        (Ok(surname), Ok(given_name), Ok(birthdate), Ok(deathdate)) if errors.is_empty() => {
+    match (surname, given_name, gender, birthdate, deathdate) {
+        (Ok(surname), Ok(given_name), Ok(gender), Ok(birthdate), Ok(deathdate))
+            if errors.is_empty() =>
+        {
             Ok(NewPerson {
                 surname,
                 given_name,
+                gender,
                 birthdate,
                 deathdate,
             })
@@ -271,7 +368,7 @@ pub fn validate(form: &PersonForm, today: NaiveDate) -> Result<NewPerson, FieldE
 
 pub async fn list(pool: &SqlitePool) -> sqlx::Result<Vec<Person>> {
     sqlx::query_as::<_, Person>(
-        "SELECT id, surname, given_name, birthdate, deathdate, created_at, updated_at \
+        "SELECT id, surname, given_name, gender, birthdate, deathdate, created_at, updated_at \
          FROM person ORDER BY lower(surname), lower(given_name), id",
     )
     .fetch_all(pool)
@@ -280,7 +377,7 @@ pub async fn list(pool: &SqlitePool) -> sqlx::Result<Vec<Person>> {
 
 pub async fn get(pool: &SqlitePool, id: i64) -> sqlx::Result<Option<Person>> {
     sqlx::query_as::<_, Person>(
-        "SELECT id, surname, given_name, birthdate, deathdate, created_at, updated_at \
+        "SELECT id, surname, given_name, gender, birthdate, deathdate, created_at, updated_at \
          FROM person WHERE id = ?",
     )
     .bind(id)
@@ -291,11 +388,12 @@ pub async fn get(pool: &SqlitePool, id: i64) -> sqlx::Result<Option<Person>> {
 pub async fn insert(pool: &SqlitePool, p: &NewPerson) -> sqlx::Result<i64> {
     let now = Utc::now();
     let result = sqlx::query(
-        "INSERT INTO person (surname, given_name, birthdate, deathdate, created_at, updated_at) \
-         VALUES (?, ?, ?, ?, ?, ?)",
+        "INSERT INTO person (surname, given_name, gender, birthdate, deathdate, created_at, updated_at) \
+         VALUES (?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(&p.surname)
     .bind(&p.given_name)
+    .bind(p.gender.code())
     .bind(p.birthdate.map(|d| d.to_string()))
     .bind(p.deathdate.map(|d| d.to_string()))
     .bind(now)
@@ -308,11 +406,12 @@ pub async fn insert(pool: &SqlitePool, p: &NewPerson) -> sqlx::Result<i64> {
 /// Returns `false` if no person has this id.
 pub async fn update(pool: &SqlitePool, id: i64, p: &NewPerson) -> sqlx::Result<bool> {
     let result = sqlx::query(
-        "UPDATE person SET surname = ?, given_name = ?, birthdate = ?, deathdate = ?, \
-         updated_at = ? WHERE id = ?",
+        "UPDATE person SET surname = ?, given_name = ?, gender = ?, birthdate = ?, \
+         deathdate = ?, updated_at = ? WHERE id = ?",
     )
     .bind(&p.surname)
     .bind(&p.given_name)
+    .bind(p.gender.code())
     .bind(p.birthdate.map(|d| d.to_string()))
     .bind(p.deathdate.map(|d| d.to_string()))
     .bind(Utc::now())
@@ -423,6 +522,7 @@ mod tests {
             id: 1,
             surname: surname.into(),
             given_name: given_name.into(),
+            gender: Gender::Unknown,
             birthdate: None,
             deathdate: None,
             created_at: Utc::now(),
@@ -456,12 +556,14 @@ mod tests {
         let form = PersonForm {
             surname: " ".into(),
             given_name: "x".repeat(101),
+            gender: "X".into(),
             birthdate: "abc".into(),
             deathdate: "3000".into(),
         };
         let errs = validate(&form, d(2026, 12, 9)).unwrap_err();
         assert!(errs.surname.is_some());
         assert!(errs.given_name.is_some());
+        assert!(errs.gender.is_some());
         assert!(errs.birthdate.is_some());
         assert!(errs.deathdate.is_some());
     }
@@ -492,6 +594,7 @@ mod tests {
             given_name: "G".into(),
             birthdate: b.into(),
             deathdate: de.into(),
+            ..Default::default()
         };
         assert!(validate(&form("2026", ""), today).is_ok());
         assert!(validate(&form("2026-12", ""), today).is_ok());
@@ -516,5 +619,56 @@ mod tests {
                 .is_some()
         );
         assert!(validate(&form("1950-01-01", "1950-01-01"), today).is_ok());
+    }
+
+    #[test]
+    fn gender_codes_and_labels() {
+        for (code, gender, label) in [
+            ("M", Gender::Male, "Male"),
+            ("F", Gender::Female, "Female"),
+            ("U", Gender::Unknown, "Unknown"),
+        ] {
+            assert_eq!(Gender::from_code(code), Some(gender));
+            assert_eq!(gender.code(), code);
+            assert_eq!(gender.label(), label);
+        }
+        assert_eq!(Gender::default(), Gender::Unknown);
+        assert_eq!(Gender::ALL.map(|g| g.code()), ["M", "F", "U"]);
+        for bad in ["", "X", "Z", "m", "male", "Male", "O", " M"] {
+            assert_eq!(Gender::from_code(bad), None, "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn validate_gender_values() {
+        let today = d(2026, 12, 9);
+        let form = |g: &str| PersonForm {
+            surname: "S".into(),
+            given_name: "G".into(),
+            gender: g.into(),
+            ..Default::default()
+        };
+        assert_eq!(validate(&form("M"), today).unwrap().gender, Gender::Male);
+        assert_eq!(validate(&form("F"), today).unwrap().gender, Gender::Female);
+        assert_eq!(validate(&form("U"), today).unwrap().gender, Gender::Unknown);
+        assert_eq!(validate(&form(""), today).unwrap().gender, Gender::Unknown);
+        for bad in ["X", "Z", "male", "Other", " M", "  "] {
+            let errs = validate(&form(bad), today).unwrap_err();
+            assert!(errs.gender.is_some(), "{bad:?}");
+            assert_eq!(errs.count(), 1);
+        }
+    }
+
+    #[test]
+    fn form_gender_checked() {
+        let form = |g: &str| PersonForm {
+            gender: g.into(),
+            ..Default::default()
+        };
+        assert!(form("").gender_checked(&Gender::Unknown));
+        assert!(!form("").gender_checked(&Gender::Male));
+        assert!(form("F").gender_checked(&Gender::Female));
+        assert!(!form("F").gender_checked(&Gender::Unknown));
+        assert!(Gender::ALL.iter().all(|g| !form("X").gender_checked(g)));
     }
 }

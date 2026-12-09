@@ -15,7 +15,7 @@
   </div>
   {% endif %}
   <form method="post" action="{{ action }}" novalidate>
-    <div class="grid gap-x-4 md:grid-cols-2 [&_label]:mb-1 [&_label]:block [&_label]:font-medium">
+    <div class="grid gap-x-4 md:grid-cols-2 [&>div>label]:mb-1 [&>div>label]:block [&>div>label]:font-medium">
       <div class="mb-4">
         <label for="surname">Surname</label>
         <input id="surname" name="surname" type="text" required class="input" value="{{ form.surname }}"
@@ -27,6 +27,16 @@
         <input id="given_name" name="given_name" type="text" required class="input" value="{{ form.given_name }}"
                {% if errors.given_name.is_some() %}aria-invalid="true" aria-describedby="given_name-error"{% endif %}>
         {% if let Some(e) = errors.given_name %}<p class="mt-1 text-small text-danger" id="given_name-error">{{ e }}</p>{% endif %}
+      </div>
+      <div class="mb-4 md:col-span-2">
+        <span class="mb-1 block font-medium" id="gender-label">Gender</span>
+        <div class="segmented" role="radiogroup" aria-labelledby="gender-label"
+             {% if errors.gender.is_some() %}aria-invalid="true" aria-describedby="gender-error"{% else %}aria-describedby="gender-hint"{% endif %}>
+          {% for g in crate::person::Gender::ALL %}
+          <label><input type="radio" name="gender" value="{{ g.code() }}"{% if form.gender_checked(g) %} checked{% endif %}><span>{{ g.label() }}</span></label>
+          {% endfor %}
+        </div>
+        {% if let Some(e) = errors.gender %}<p class="mt-1 text-small text-danger" id="gender-error">{{ e }}</p>{% else %}<p class="mt-1 text-small text-muted" id="gender-hint">Leave as Unknown when records don't say.</p>{% endif %}
       </div>
       <div class="mb-4">
         <label for="birthdate">Birthdate</label>

@@ -13,16 +13,21 @@ struct Ctx {
     pool: SqlitePool,
 }
 
-async fn setup() -> Ctx {
+/// An empty in-memory database with no migrations applied.
+async fn memory_pool() -> SqlitePool {
     // `sqlite::memory:` is per connection: pin exactly one that is never recycled.
-    let pool = SqlitePoolOptions::new()
+    SqlitePoolOptions::new()
         .max_connections(1)
         .min_connections(1)
         .idle_timeout(None)
         .max_lifetime(None)
         .connect_with(SqliteConnectOptions::from_str("sqlite::memory:").unwrap())
         .await
-        .unwrap();
+        .unwrap()
+}
+
+async fn setup() -> Ctx {
+    let pool = memory_pool().await;
     sqlx::migrate!().run(&pool).await.unwrap();
     let server = TestServer::new(genealogy::app(pool.clone()));
     Ctx { server, pool }
@@ -62,6 +67,29 @@ impl Ctx {
             ],
         )
         .await
+    }
+
+    /// Create a person with a `gender` form value.
+    async fn create_with_gender(&self, surname: &str, gender: &str) -> TestResponse {
+        self.post_person(
+            "/persons",
+            &[
+                ("surname", surname),
+                ("given_name", "Ana"),
+                ("gender", gender),
+                ("birthdate", ""),
+                ("deathdate", ""),
+            ],
+        )
+        .await
+    }
+
+    /// Stored gender codes, by id.
+    async fn genders(&self) -> Vec<String> {
+        sqlx::query_scalar("SELECT gender FROM person ORDER BY id")
+            .fetch_all(&self.pool)
+            .await
+            .unwrap()
     }
 
     async fn rows(&self) -> Vec<Row> {
@@ -516,15 +544,15 @@ async fn l1_list_order() {
     ctx.seed("Smith", "a", "", "").await;
     let res = ctx.server.get("/persons").await;
     assert_eq!(res.status_code(), StatusCode::OK);
-    // Visible text of each row: avatar initials, surname, given name, two empty dates.
+    // Visible text of each row: avatar initials, surname, given name, gender, two empty dates.
     let body = text_of(&res.text());
     let pos = |needle: &str| {
         body.find(needle)
             .unwrap_or_else(|| panic!("{needle} missing: {body}"))
     };
-    let adams = pos("AZ Adams z — —");
-    let smith_a = pos("SA Smith a — —");
-    let smith_b = pos("SB smith b — —");
+    let adams = pos("AZ Adams z Unknown — —");
+    let smith_a = pos("SA Smith a Unknown — —");
+    let smith_b = pos("SB smith b Unknown — —");
     assert!(adams < smith_a && smith_a < smith_b, "{body}");
 }
 
@@ -749,4 +777,231 @@ async fn t9_sidebar_links_work_without_js() {
     assert!(nav.contains("<a href=\"/persons/new\""), "{nav}");
     assert!(!nav.contains("<button"), "{nav}");
     assert!(body.contains("<body hx-boost=\"true\">"));
+}
+
+// ---- Gender ---------------------------------------------------------------
+
+fn id_from(res: &TestResponse) -> i64 {
+    assert_eq!(res.status_code(), StatusCode::SEE_OTHER, "{}", res.text());
+    let loc = res.header("location").to_str().unwrap().to_owned();
+    loc.trim_start_matches("/persons/").parse().unwrap()
+}
+
+/// The `<input>` tag of the gender radio with `code`.
+fn gender_radio<'a>(html: &'a str, code: &str) -> &'a str {
+    section(
+        html,
+        &format!("<input type=\"radio\" name=\"gender\" value=\"{code}\""),
+        ">",
+    )
+}
+
+/// The code of the single checked gender radio.
+fn checked_gender(html: &str) -> &'static str {
+    let checked: Vec<_> = ["M", "F", "U"]
+        .into_iter()
+        .filter(|c| gender_radio(html, c).contains(" checked"))
+        .collect();
+    assert_eq!(checked.len(), 1, "expected one checked radio: {html}");
+    checked[0]
+}
+
+#[tokio::test]
+async fn g1_create_with_gender() {
+    let ctx = setup().await;
+    let id = id_from(&ctx.create_with_gender("Lamayo", "F").await);
+    assert_eq!(ctx.genders().await, ["F"]);
+    let show = ctx.server.get(&format!("/persons/{id}")).await.text();
+    assert!(
+        show.contains("<div><dt>Given name</dt><dd>Ana</dd></div>\n    <div><dt>Gender</dt><dd>Female</dd></div>"),
+        "{show}"
+    );
+    let list = ctx.server.get("/persons").await.text();
+    assert!(
+        list.contains("<td class=\"text-fg-secondary max-md:hidden\">Female</td>"),
+        "{list}"
+    );
+    let head = section(&list, "<thead>", "</thead>");
+    assert!(
+        text_of(head).contains("Surname Given name Gender Born Died"),
+        "{head}"
+    );
+    assert!(
+        section(head, "Given name</th>", "Gender</th>")
+            .contains("<th scope=\"col\" class=\"max-md:hidden\">Gender"),
+        "{head}"
+    );
+}
+
+#[tokio::test]
+async fn g2_create_without_gender() {
+    let ctx = setup().await;
+    // Missing field (the four-field helper) and an empty value both mean Unknown.
+    let missing = ctx.seed("Lamayo", "Ana", "", "").await;
+    id_from(&ctx.create_with_gender("Santos", "").await);
+    assert_eq!(ctx.genders().await, ["U", "U"]);
+    let show = ctx.server.get(&format!("/persons/{missing}")).await.text();
+    assert!(show.contains("<dt>Gender</dt><dd>Unknown</dd>"), "{show}");
+    let list = ctx.server.get("/persons").await.text();
+    assert_eq!(
+        list.matches("<td class=\"text-muted max-md:hidden\">Unknown</td>")
+            .count(),
+        2,
+        "{list}"
+    );
+}
+
+#[tokio::test]
+async fn g3_edit_gender() {
+    let ctx = setup().await;
+    let id = ctx.seed("Lamayo", "Ana", "1950", "").await;
+    assert_eq!(ctx.genders().await, ["U"]);
+    let res = ctx
+        .post_person(
+            &format!("/persons/{id}"),
+            &[
+                ("surname", "Lamayo"),
+                ("given_name", "Ana"),
+                ("gender", "M"),
+                ("birthdate", "1950"),
+                ("deathdate", ""),
+            ],
+        )
+        .await;
+    assert_eq!(id_from(&res), id);
+    assert_eq!(ctx.genders().await, ["M"]);
+    let show = ctx.server.get(&format!("/persons/{id}")).await.text();
+    assert!(show.contains("<dt>Gender</dt><dd>Male</dd>"), "{show}");
+}
+
+#[tokio::test]
+async fn g4_invalid_gender() {
+    let ctx = setup().await;
+    for bad in ["X", "Z", "male", "Other", "m"] {
+        let res = ctx.create_with_gender("Lamayo", bad).await;
+        assert_invalid(&res, "gender");
+        let body = res.text();
+        assert!(
+            text_of(&body).contains("Gender must be Male, Female or Unknown."),
+            "{body}"
+        );
+        assert!(
+            body.contains("aria-invalid=\"true\" aria-describedby=\"gender-error\""),
+            "{body}"
+        );
+    }
+    assert_eq!(ctx.count().await, 0);
+
+    // Editing with a bad value changes nothing.
+    let id = id_from(&ctx.create_with_gender("Lamayo", "F").await);
+    let before = ctx.rows().await;
+    let res = ctx
+        .post_person(
+            &format!("/persons/{id}"),
+            &[
+                ("surname", "Santos"),
+                ("given_name", "Ana"),
+                ("gender", "X"),
+            ],
+        )
+        .await;
+    assert_invalid(&res, "gender");
+    assert_eq!(ctx.rows().await, before);
+    assert_eq!(ctx.genders().await, ["F"]);
+}
+
+#[tokio::test]
+async fn g5_form_preselect() {
+    let ctx = setup().await;
+    let new = ctx.server.get("/persons/new").await.text();
+    assert_eq!(checked_gender(&new), "U");
+    let id = id_from(&ctx.create_with_gender("Lamayo", "F").await);
+    let edit = ctx.server.get(&format!("/persons/{id}/edit")).await.text();
+    assert_eq!(checked_gender(&edit), "F");
+}
+
+#[tokio::test]
+async fn g6_errors_keep_choice() {
+    let ctx = setup().await;
+    let res = ctx.create_with_gender(" ", "M").await;
+    assert_invalid(&res, "surname");
+    assert_eq!(checked_gender(&res.text()), "M");
+    assert_eq!(ctx.count().await, 0);
+}
+
+#[tokio::test]
+async fn g7_existing_rows_become_unknown() {
+    let pool = memory_pool().await;
+    let migrator = sqlx::migrate!();
+    // A database from before migration 0002.
+    migrator.run_to(1, &pool).await.unwrap();
+    sqlx::query(
+        "INSERT INTO person (surname, given_name, birthdate, deathdate, created_at, updated_at) \
+         VALUES ('Lamayo', 'Ana', '1850', NULL, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    migrator.run(&pool).await.unwrap();
+    // Running again (an app restart) is a no-op.
+    migrator.run(&pool).await.unwrap();
+
+    let rows: Vec<(String, String, Option<String>, String)> =
+        sqlx::query_as("SELECT surname, given_name, birthdate, gender FROM person")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(
+        rows,
+        [(
+            "Lamayo".to_owned(),
+            "Ana".to_owned(),
+            Some("1850".to_owned()),
+            "U".to_owned()
+        )]
+    );
+    // The column rejects anything but M, F and U.
+    let bad = sqlx::query("UPDATE person SET gender = 'X'")
+        .execute(&pool)
+        .await;
+    assert!(bad.is_err(), "CHECK constraint missing");
+
+    let server = TestServer::new(genealogy::app(pool));
+    let list = server.get("/persons").await.text();
+    assert!(
+        text_of(&list).contains("LA Lamayo Ana Unknown 1850"),
+        "{list}"
+    );
+}
+
+#[tokio::test]
+async fn g8_accessible_control() {
+    let ctx = setup().await;
+    let new = ctx.server.get("/persons/new").await.text();
+    let group = section(
+        &new,
+        "<span class=\"mb-1 block font-medium\" id=\"gender-label\">",
+        "</p>",
+    );
+    assert!(group.contains(">Gender</span>"), "{group}");
+    assert!(
+        group.contains("role=\"radiogroup\" aria-labelledby=\"gender-label\""),
+        "{group}"
+    );
+    assert_eq!(
+        group.matches("type=\"radio\" name=\"gender\"").count(),
+        3,
+        "{group}"
+    );
+    assert_eq!(
+        text_of(group),
+        "Gender Male Female Unknown Leave as Unknown when records don't say."
+    );
+    // The segmented control sits between the name row and the date row.
+    let given = new.find("id=\"given_name\"").unwrap();
+    let gender = new.find("id=\"gender-label\"").unwrap();
+    let birth = new.find("id=\"birthdate\"").unwrap();
+    assert!(given < gender && gender < birth);
+    assert!(group.contains("class=\"segmented\""), "{group}");
 }
