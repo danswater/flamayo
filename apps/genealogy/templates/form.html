@@ -15,7 +15,7 @@
   </div>
   {% endif %}
   <form method="post" action="{{ action }}" novalidate>
-    <div class="grid gap-x-4 md:grid-cols-2 [&>div>label]:mb-1 [&>div>label]:block [&>div>label]:font-medium">
+    <div class="grid grid-cols-1 gap-x-4 md:grid-cols-2 [&>div>label]:mb-1 [&>div>label]:block [&>div>label]:font-medium">
       <div class="mb-4">
         <label for="surname">Surname</label>
         <input id="surname" name="surname" type="text" required class="input" value="{{ form.surname }}"
@@ -38,18 +38,34 @@
         </div>
         {% if let Some(e) = errors.gender %}<p class="mt-1 text-small text-danger" id="gender-error">{{ e }}</p>{% else %}<p class="mt-1 text-small text-muted" id="gender-hint">Leave as Unknown when records don't say.</p>{% endif %}
       </div>
-      <div class="mb-4">
-        <label for="birthdate">Birthdate</label>
-        <input id="birthdate" name="birthdate" type="text" inputmode="numeric" pattern="\d{4}(-\d{2}(-\d{2})?)?" class="input tabular-nums" value="{{ form.birthdate }}"
-               {% if errors.birthdate.is_some() %}aria-invalid="true" aria-describedby="birthdate-error"{% else %}aria-describedby="birthdate-hint"{% endif %}>
-        {% if let Some(e) = errors.birthdate %}<p class="mt-1 text-small text-danger" id="birthdate-error">{{ e }}</p>{% else %}<p class="mt-1 text-small text-muted" id="birthdate-hint">YYYY, YYYY-MM or YYYY-MM-DD</p>{% endif %}
+      {% for f in form.date_inputs(errors) %}
+      <div class="mb-4" data-date>
+        <span class="mb-1 block font-medium" id="{{ f.name }}-label">{{ f.label }}</span>
+        <div class="date-split" role="group" aria-labelledby="{{ f.name }}-label"
+             {% if f.error.is_some() %}aria-invalid="true" aria-describedby="{{ f.name }}-error"{% else %}aria-describedby="{{ f.name }}-hint"{% endif %}>
+          <input id="{{ f.key }}_year" name="{{ f.key }}_year" type="text" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="Year" aria-label="{{ f.label }} year" class="input tabular-nums" value="{{ f.year }}" data-part="y">
+          <select id="{{ f.key }}_month" name="{{ f.key }}_month" aria-label="{{ f.label }} month" class="input" data-part="m">
+            <option value="">— month</option>
+            {%- for month in crate::person::MONTH_NAMES %}
+            <option value="{{ loop.index }}"{% if f.month_is(loop.index) %} selected{% endif %}>{{ month }}</option>
+            {%- endfor %}
+          </select>
+          <select id="{{ f.key }}_day" name="{{ f.key }}_day" aria-label="{{ f.label }} day" class="input tabular-nums" data-part="d">
+            <option value="">— day</option>
+            {%- for day in 1..=31 %}
+            <option value="{{ day }}"{% if f.day_is(day) %} selected{% endif %}>{{ day }}</option>
+            {%- endfor %}
+          </select>
+        </div>
+        {% if f.error.is_none() -%}
+        <p class="mt-1 text-small text-muted" id="{{ f.name }}-hint" data-preview>
+          {%- if let Some(d) = f.preview() %}Saved as <b class="date font-medium">{{ d }}</b>{% if let Some(label) = d.precision_label() %}<span class="chip">{{ label }}</span>{% endif %}
+          {%- else %}Leave empty if unknown. Month and day are optional.{% endif -%}
+        </p>
+        {%- endif %}
+        {% if let Some(e) = f.error %}<p class="mt-1 text-small text-danger" id="{{ f.name }}-error">{{ e }}</p>{% endif %}
       </div>
-      <div class="mb-4">
-        <label for="deathdate">Deathdate</label>
-        <input id="deathdate" name="deathdate" type="text" inputmode="numeric" pattern="\d{4}(-\d{2}(-\d{2})?)?" class="input tabular-nums" value="{{ form.deathdate }}"
-               {% if errors.deathdate.is_some() %}aria-invalid="true" aria-describedby="deathdate-error"{% else %}aria-describedby="deathdate-hint"{% endif %}>
-        {% if let Some(e) = errors.deathdate %}<p class="mt-1 text-small text-danger" id="deathdate-error">{{ e }}</p>{% else %}<p class="mt-1 text-small text-muted" id="deathdate-hint">YYYY, YYYY-MM or YYYY-MM-DD</p>{% endif %}
-      </div>
+      {% endfor %}
     </div>
     <div class="mt-1 flex gap-2 border-t border-border-subtle pt-4">
       <button type="submit" class="btn btn-primary">Save</button>

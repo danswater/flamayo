@@ -56,17 +56,34 @@ impl Ctx {
         self.server.post(path).form(&fields).await
     }
 
+    /// Create a person, splitting each well-formed `YYYY[-MM[-DD]]` (or empty) date into parts.
     async fn create(&self, surname: &str, given: &str, birth: &str, death: &str) -> TestResponse {
+        let mut fields = vec![
+            ("surname", surname.to_owned()),
+            ("given_name", given.to_owned()),
+        ];
+        fields.extend(date_fields("birth", birth));
+        fields.extend(date_fields("death", death));
+        self.post_owned("/persons", &fields).await
+    }
+
+    /// Create a person with the birthdate given as raw Year / Month / Day parts.
+    async fn create_parts(&self, year: &str, month: &str, day: &str) -> TestResponse {
         self.post_person(
             "/persons",
             &[
-                ("surname", surname),
-                ("given_name", given),
-                ("birthdate", birth),
-                ("deathdate", death),
+                ("surname", "Lamayo"),
+                ("given_name", "Ana"),
+                ("birth_year", year),
+                ("birth_month", month),
+                ("birth_day", day),
             ],
         )
         .await
+    }
+
+    async fn post_owned(&self, path: &str, fields: &[(&str, String)]) -> TestResponse {
+        self.server.post(path).form(&fields).await
     }
 
     /// Create a person with a `gender` form value.
@@ -77,8 +94,12 @@ impl Ctx {
                 ("surname", surname),
                 ("given_name", "Ana"),
                 ("gender", gender),
-                ("birthdate", ""),
-                ("deathdate", ""),
+                ("birth_year", ""),
+                ("birth_month", ""),
+                ("birth_day", ""),
+                ("death_year", ""),
+                ("death_month", ""),
+                ("death_day", ""),
             ],
         )
         .await
@@ -116,6 +137,27 @@ impl Ctx {
         let loc = res.header("location").to_str().unwrap().to_owned();
         loc.trim_start_matches("/persons/").parse().unwrap()
     }
+}
+
+/// Form fields for a well-formed `YYYY[-MM[-DD]]` (or empty) date, as the form posts them.
+fn date_fields(prefix: &str, date: &str) -> Vec<(&'static str, String)> {
+    let mut parts = date.split('-');
+    let mut next = |zero_trim: bool| {
+        let p = parts.next().unwrap_or("");
+        if zero_trim {
+            p.trim_start_matches('0')
+        } else {
+            p
+        }
+        .to_owned()
+    };
+    let (y, m, d) = (next(false), next(true), next(true));
+    let names: [&'static str; 3] = match prefix {
+        "birth" => ["birth_year", "birth_month", "birth_day"],
+        "death" => ["death_year", "death_month", "death_day"],
+        _ => unreachable!(),
+    };
+    vec![(names[0], y), (names[1], m), (names[2], d)]
 }
 
 /// Visible text of an HTML page: tags (with their attributes) become spaces, whitespace collapsed.
@@ -191,7 +233,10 @@ async fn c2_missing_name() {
     assert_invalid(&res, "surname");
     // Entered values are kept.
     assert!(res.text().contains("value=\"Ana\""));
-    assert!(res.text().contains("value=\"1950-02-01\""));
+    let body = res.text();
+    assert!(body.contains("value=\"1950\""), "{body}");
+    assert!(body.contains("<option value=\"2\" selected>February</option>"));
+    assert!(body.contains("<option value=\"1\" selected>1</option>"));
     assert_eq!(ctx.count().await, 0);
 }
 
@@ -264,8 +309,9 @@ async fn c7_empty_dates() {
 #[tokio::test]
 async fn c8_malformed_date() {
     let ctx = setup().await;
-    for bad in ["1950-13-40", "1950-02-30", "abc"] {
-        let res = ctx.create("Lamayo", "Ana", bad, "").await;
+    // Part-level equivalents of the old free-text 1950-13-40, 1950-02-30 and abc.
+    for (y, m, d) in [("1950", "13", "40"), ("1950", "2", "30"), ("abc", "", "")] {
+        let res = ctx.create_parts(y, m, d).await;
         assert_invalid(&res, "birthdate");
     }
     assert_eq!(ctx.count().await, 0);
@@ -277,7 +323,11 @@ async fn c9_missing_form_field() {
     let res = ctx
         .post_person(
             "/persons",
-            &[("surname", "Lamayo"), ("birthdate", ""), ("deathdate", "")],
+            &[
+                ("surname", "Lamayo"),
+                ("birth_year", ""),
+                ("death_year", ""),
+            ],
         )
         .await;
     assert_invalid(&res, "given_name");
@@ -287,7 +337,13 @@ async fn c9_missing_form_field() {
 #[tokio::test]
 async fn all_field_errors_shown_at_once() {
     let ctx = setup().await;
-    let res = ctx.create("", "", "abc", &two_days_ahead()).await;
+    let mut fields = vec![
+        ("surname", String::new()),
+        ("given_name", String::new()),
+        ("birth_year", "abc".to_owned()),
+    ];
+    fields.extend(date_fields("death", &two_days_ahead()));
+    let res = ctx.post_owned("/persons", &fields).await;
     for field in ["surname", "given_name", "birthdate", "deathdate"] {
         assert_invalid(&res, field);
     }
@@ -351,8 +407,16 @@ async fn p4_partial_death_before_birth() {
 #[tokio::test]
 async fn p5_bad_partial() {
     let ctx = setup().await;
-    for bad in ["185", "1850-13", "1850-3", "0000", "abt. 1850"] {
-        let res = ctx.create("Lamayo", "Ana", bad, "").await;
+    // Part-level equivalents of the old free-text 185, 1850-13, 1850-3, 0000 and abt. 1850.
+    // A month of "3" is now valid (it is a select value), so the malformed month is "x".
+    for (y, m, d) in [
+        ("185", "", ""),
+        ("1850", "13", ""),
+        ("1850", "x", ""),
+        ("0000", "", ""),
+        ("abt. 1850", "", ""),
+    ] {
+        let res = ctx.create_parts(y, m, d).await;
         assert_invalid(&res, "birthdate");
     }
     assert_eq!(ctx.count().await, 0);
@@ -376,8 +440,9 @@ async fn u1_edit_valid() {
             &[
                 ("surname", "Santos"),
                 ("given_name", "Maria"),
-                ("birthdate", "1951"),
-                ("deathdate", "2001-06"),
+                ("birth_year", "1951"),
+                ("death_year", "2001"),
+                ("death_month", "6"),
             ],
         )
         .await;
@@ -400,48 +465,37 @@ async fn u2_edit_invalid() {
     let id = ctx.seed("Lamayo", "Ana", "1950-01-01", "").await;
     let before = ctx.rows().await;
     let path = format!("/persons/{id}");
-    let cases: [(&[(&str, &str)], &str); 6] = [
-        (&[("surname", " "), ("given_name", "Ana")], "surname"),
+    let ahead = date_fields("birth", &two_days_ahead());
+    let ahead: Vec<(&str, &str)> = ahead.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    let death_ahead = date_fields("death", &two_days_ahead());
+    let death_ahead: Vec<(&str, &str)> =
+        death_ahead.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    fn with<'a>(extra: &[(&'a str, &'a str)]) -> Vec<(&'a str, &'a str)> {
+        let mut v = vec![("surname", "L"), ("given_name", "A")];
+        v.extend_from_slice(extra);
+        v
+    }
+    let long = "x".repeat(101);
+    let cases: Vec<(Vec<(&str, &str)>, &str)> = vec![
+        (vec![("surname", " "), ("given_name", "Ana")], "surname"),
+        (vec![("surname", "L"), ("given_name", &long)], "given_name"),
+        (with(&ahead), "birthdate"),
+        (with(&death_ahead), "deathdate"),
         (
-            &[("surname", "L"), ("given_name", &*"x".repeat(101))],
-            "given_name",
-        ),
-        (
-            &[
-                ("surname", "L"),
-                ("given_name", "A"),
-                ("birthdate", &*two_days_ahead()),
-            ],
-            "birthdate",
-        ),
-        (
-            &[
-                ("surname", "L"),
-                ("given_name", "A"),
-                ("deathdate", &*two_days_ahead()),
-            ],
+            with(&[("birth_year", "1950"), ("death_year", "1949")]),
             "deathdate",
         ),
         (
-            &[
-                ("surname", "L"),
-                ("given_name", "A"),
-                ("birthdate", "1950"),
-                ("deathdate", "1949"),
-            ],
-            "deathdate",
-        ),
-        (
-            &[
-                ("surname", "L"),
-                ("given_name", "A"),
-                ("birthdate", "1950-02-30"),
-            ],
+            with(&[
+                ("birth_year", "1950"),
+                ("birth_month", "2"),
+                ("birth_day", "30"),
+            ]),
             "birthdate",
         ),
     ];
     for (fields, field) in cases {
-        let res = ctx.post_person(&path, fields).await;
+        let res = ctx.post_person(&path, &fields).await;
         assert_invalid(&res, field);
     }
     assert_eq!(ctx.rows().await, before);
@@ -706,7 +760,16 @@ async fn t6_not_found_uses_shell() {
 #[tokio::test]
 async fn t7_form_error_alert() {
     let ctx = setup().await;
-    let res = ctx.create("", "Ana", "abc", "").await;
+    let res = ctx
+        .post_person(
+            "/persons",
+            &[
+                ("surname", ""),
+                ("given_name", "Ana"),
+                ("birth_year", "abc"),
+            ],
+        )
+        .await;
     assert_invalid(&res, "surname");
     assert_invalid(&res, "birthdate");
     let body = res.text();
@@ -716,15 +779,20 @@ async fn t7_form_error_alert() {
         "{alert}"
     );
     assert_eq!(body.matches("aria-invalid=\"true\"").count(), 2, "{body}");
-    for field in ["surname", "birthdate"] {
-        let input = section(&body, &format!("<input id=\"{field}\""), ">");
-        assert!(
-            input.contains(&format!(
-                "aria-invalid=\"true\" aria-describedby=\"{field}-error\""
-            )),
-            "{input}"
-        );
-    }
+    let input = section(&body, "<input id=\"surname\"", ">");
+    assert!(
+        input.contains("aria-invalid=\"true\" aria-describedby=\"surname-error\""),
+        "{input}"
+    );
+    let group = section(
+        &body,
+        "<div class=\"date-split\" role=\"group\" aria-labelledby=\"birthdate-label\"",
+        ">",
+    );
+    assert!(
+        group.contains("aria-invalid=\"true\" aria-describedby=\"birthdate-error\""),
+        "{group}"
+    );
     // Valid fields keep their entered value and are not marked invalid.
     assert!(body.contains("value=\"Ana\""));
     let given = section(&body, "<input id=\"given_name\"", ">");
@@ -863,8 +931,7 @@ async fn g3_edit_gender() {
                 ("surname", "Lamayo"),
                 ("given_name", "Ana"),
                 ("gender", "M"),
-                ("birthdate", "1950"),
-                ("deathdate", ""),
+                ("birth_year", "1950"),
             ],
         )
         .await;
@@ -1001,7 +1068,316 @@ async fn g8_accessible_control() {
     // The segmented control sits between the name row and the date row.
     let given = new.find("id=\"given_name\"").unwrap();
     let gender = new.find("id=\"gender-label\"").unwrap();
-    let birth = new.find("id=\"birthdate\"").unwrap();
+    let birth = new.find("id=\"birthdate-label\"").unwrap();
     assert!(given < gender && gender < birth);
     assert!(group.contains("class=\"segmented\""), "{group}");
+}
+
+// ---- Year / Month / Day date input -----------------------------------------
+
+/// The birthdate as stored, after a successful create from raw parts.
+async fn stored_birth(ctx: &Ctx, y: &str, m: &str, d: &str) -> Option<String> {
+    let res = ctx.create_parts(y, m, d).await;
+    id_from(&res);
+    ctx.rows().await.last().unwrap().3.clone()
+}
+
+/// The error message shown under `field`.
+fn error_text(html: &str, field: &str) -> String {
+    let start = format!("id=\"{field}-error\">");
+    let p = section(html, &start, "</p>");
+    p[start.len()..p.len() - "</p>".len()].trim().to_owned()
+}
+
+/// The year `<input>` tag and the selected month and day values of the `key` date group.
+fn date_group(html: &str, key: &str) -> (String, Option<String>, Option<String>) {
+    let year = section(html, &format!("<input id=\"{key}_year\""), ">").to_owned();
+    let selected = |part: &str| {
+        let select = section(html, &format!("<select id=\"{key}_{part}\""), "</select>");
+        let mut found: Vec<String> = select
+            .match_indices(" selected>")
+            .map(|(at, _)| {
+                let open = select[..at].rfind("<option value=\"").unwrap() + 15;
+                select[open..at - 1].to_owned()
+            })
+            .collect();
+        assert!(found.len() <= 1, "{select}");
+        found.pop()
+    };
+    (year, selected("month"), selected("day"))
+}
+
+#[tokio::test]
+async fn y1_to_y4_precisions() {
+    let ctx = setup().await;
+    assert_eq!(
+        stored_birth(&ctx, "1950", "2", "1").await.as_deref(),
+        Some("1950-02-01")
+    );
+    assert_eq!(
+        stored_birth(&ctx, "1921", "4", "").await.as_deref(),
+        Some("1921-04")
+    );
+    assert_eq!(
+        stored_birth(&ctx, " 1850 ", "", "").await.as_deref(),
+        Some("1850")
+    );
+    assert_eq!(stored_birth(&ctx, "", "", "").await, None);
+    // Fields missing altogether also mean no date.
+    let res = ctx
+        .post_person("/persons", &[("surname", "Lamayo"), ("given_name", "Ana")])
+        .await;
+    id_from(&res);
+    let rows = ctx.rows().await;
+    assert_eq!((rows[4].3.clone(), rows[4].4.clone()), (None, None));
+}
+
+#[tokio::test]
+async fn y5_y6_structural_errors() {
+    let ctx = setup().await;
+    let res = ctx.create_parts("1850", "", "12").await;
+    assert_invalid(&res, "birthdate");
+    assert_eq!(
+        error_text(&res.text(), "birthdate"),
+        "Choose a month before a day."
+    );
+    for (m, d) in [("4", ""), ("", "12"), ("4", "12")] {
+        let res = ctx.create_parts("", m, d).await;
+        assert_invalid(&res, "birthdate");
+        assert_eq!(error_text(&res.text(), "birthdate"), "Enter a year.");
+    }
+    assert_eq!(ctx.count().await, 0);
+}
+
+#[tokio::test]
+async fn y7_to_y9_invalid_parts() {
+    let ctx = setup().await;
+    let invalid = "Birthdate must be YYYY, YYYY-MM or YYYY-MM-DD (a real date, year 0001-9999).";
+    for (y, m, d) in [
+        ("1950", "2", "30"),
+        ("1900", "2", "29"),
+        ("185", "", ""),
+        ("abc", "", ""),
+        ("0000", "", ""),
+        ("1850-03", "", ""),
+        ("1850", "13", ""),
+        ("1850", "0", ""),
+        ("1850", "4", "32"),
+        ("1850", "x", ""),
+        ("1850", "4", "x"),
+    ] {
+        let res = ctx.create_parts(y, m, d).await;
+        assert_invalid(&res, "birthdate");
+        assert_eq!(
+            error_text(&res.text(), "birthdate"),
+            invalid,
+            "{y:?} {m:?} {d:?}"
+        );
+    }
+    assert_eq!(ctx.count().await, 0);
+    // A leap day is fine.
+    assert_eq!(
+        stored_birth(&ctx, "2000", "2", "29").await.as_deref(),
+        Some("2000-02-29")
+    );
+}
+
+#[tokio::test]
+async fn y10_existing_rules() {
+    let ctx = setup().await;
+    let next_year = format!("{:04}", today().year() + 1);
+    let res = ctx.create_parts(&next_year, "", "").await;
+    assert_invalid(&res, "birthdate");
+    assert_eq!(
+        error_text(&res.text(), "birthdate"),
+        "Birthdate cannot be in the future."
+    );
+    let res = ctx
+        .post_person(
+            "/persons",
+            &[
+                ("surname", "Lamayo"),
+                ("given_name", "Ana"),
+                ("birth_year", "1851"),
+                ("death_year", "1850"),
+                ("death_month", "12"),
+            ],
+        )
+        .await;
+    assert_invalid(&res, "deathdate");
+    assert_eq!(
+        error_text(&res.text(), "deathdate"),
+        "Deathdate must be on or after the birthdate."
+    );
+    assert_eq!(ctx.count().await, 0);
+}
+
+#[tokio::test]
+async fn y10b_old_single_fields_ignored() {
+    let ctx = setup().await;
+    let res = ctx
+        .post_person(
+            "/persons",
+            &[
+                ("surname", "Lamayo"),
+                ("given_name", "Ana"),
+                ("birthdate", "1850"),
+                ("deathdate", "1901"),
+            ],
+        )
+        .await;
+    id_from(&res);
+    let row = &ctx.rows().await[0];
+    assert_eq!((row.3.clone(), row.4.clone()), (None, None));
+}
+
+#[tokio::test]
+async fn y11_edit_preselects_parts() {
+    let ctx = setup().await;
+    let id = ctx.seed("Lamayo", "Ana", "1921-04", "1990-06-03").await;
+    let edit = ctx.server.get(&format!("/persons/{id}/edit")).await.text();
+    let (year, month, day) = date_group(&edit, "birth");
+    assert!(year.contains("value=\"1921\""), "{year}");
+    assert_eq!((month.as_deref(), day), (Some("4"), None));
+    let (year, month, day) = date_group(&edit, "death");
+    assert!(year.contains("value=\"1990\""), "{year}");
+    assert_eq!((month.as_deref(), day.as_deref()), (Some("6"), Some("3")));
+    // The "— day" option is the default, so nothing else is selected for a month-only date.
+    assert!(edit.contains("<option value=\"\">— day</option>"));
+    // The preview shows the stored value and its chip.
+    let hint = section(&edit, "id=\"birthdate-hint\"", "</p>");
+    assert!(text_of(hint).contains("Saved as 1921-04 month"), "{hint}");
+    // Saving the untouched form keeps the stored values.
+    let res = ctx
+        .post_person(
+            &format!("/persons/{id}"),
+            &[
+                ("surname", "Lamayo"),
+                ("given_name", "Ana"),
+                ("birth_year", "1921"),
+                ("birth_month", "4"),
+                ("birth_day", ""),
+                ("death_year", "1990"),
+                ("death_month", "6"),
+                ("death_day", "3"),
+            ],
+        )
+        .await;
+    assert_eq!(id_from(&res), id);
+    let row = &ctx.rows().await[0];
+    assert_eq!(
+        (row.3.as_deref(), row.4.as_deref()),
+        (Some("1921-04"), Some("1990-06-03"))
+    );
+}
+
+#[tokio::test]
+async fn y12_errors_keep_parts() {
+    let ctx = setup().await;
+    let res = ctx
+        .post_person(
+            "/persons",
+            &[
+                ("surname", " "),
+                ("given_name", "Ana"),
+                ("death_year", "1990"),
+                ("death_month", "6"),
+                ("death_day", ""),
+            ],
+        )
+        .await;
+    assert_invalid(&res, "surname");
+    let body = res.text();
+    let (year, month, day) = date_group(&body, "death");
+    assert!(year.contains("value=\"1990\""), "{year}");
+    assert_eq!((month.as_deref(), day), (Some("6"), None));
+    // A date error keeps the entered parts too.
+    let res = ctx.create_parts("1850", "", "12").await;
+    let (year, month, day) = date_group(&res.text(), "birth");
+    assert!(year.contains("value=\"1850\""), "{year}");
+    assert_eq!((month, day.as_deref()), (None, Some("12")));
+    assert_eq!(ctx.count().await, 0);
+}
+
+#[tokio::test]
+async fn y13_accessible_groups() {
+    let ctx = setup().await;
+    let new = ctx.server.get("/persons/new").await.text();
+    for (key, name, label) in [
+        ("birth", "birthdate", "Birthdate"),
+        ("death", "deathdate", "Deathdate"),
+    ] {
+        assert!(
+            new.contains(&format!(
+                "<span class=\"mb-1 block font-medium\" id=\"{name}-label\">{label}</span>"
+            )),
+            "{new}"
+        );
+        let group = section(&new, &format!("aria-labelledby=\"{name}-label\""), "</div>");
+        assert!(
+            new.contains(&format!(
+                "<div class=\"date-split\" role=\"group\" aria-labelledby=\"{name}-label\""
+            )),
+            "{new}"
+        );
+        assert!(
+            group.contains(&format!("aria-describedby=\"{name}-hint\"")),
+            "{group}"
+        );
+        assert!(!group.contains("aria-invalid"), "{group}");
+        for (part, input) in [("year", "input"), ("month", "select"), ("day", "select")] {
+            let tag = section(&new, &format!("<{input} id=\"{key}_{part}\""), ">");
+            assert!(tag.contains(&format!("name=\"{key}_{part}\"")), "{tag}");
+            assert!(
+                tag.contains(&format!("aria-label=\"{label} {part}\"")),
+                "{tag}"
+            );
+        }
+        let (year, month, day) = date_group(&new, key);
+        assert!(
+            year.contains("value=\"\"") && year.contains("maxlength=\"4\""),
+            "{year}"
+        );
+        assert_eq!((month, day), (None, None));
+        let month = section(&new, &format!("<select id=\"{key}_month\""), "</select>");
+        assert_eq!(
+            text_of(month),
+            "— month January February March April May June July August September October November December"
+        );
+        assert_eq!(month.matches("<option").count(), 13);
+        assert!(month.contains("<option value=\"12\">December</option>"));
+        let day = section(&new, &format!("<select id=\"{key}_day\""), "</select>");
+        assert_eq!(day.matches("<option").count(), 32);
+        assert!(
+            day.contains("<option value=\"\">— day</option>")
+                && day.contains("<option value=\"31\">31</option>")
+        );
+        let hint = section(&new, &format!("id=\"{name}-hint\""), "</p>");
+        assert!(
+            text_of(hint).contains("Leave empty if unknown. Month and day are optional."),
+            "{hint}"
+        );
+    }
+    // Without JavaScript nothing is disabled.
+    let form = section(&new, "<form", "</form>");
+    assert!(!form.contains("disabled"), "{form}");
+    // The enhancement script ships in the shell, so it survives boosted navigation.
+    assert!(new.contains("querySelectorAll(\"[data-date]\")"));
+    assert!(new.contains("htmx:afterSettle\", init"));
+
+    // In error, the group is marked invalid and points at the message.
+    let res = ctx.create_parts("1850", "", "12").await;
+    let body = res.text();
+    let group = section(
+        &body,
+        "role=\"group\" aria-labelledby=\"birthdate-label\"",
+        ">",
+    );
+    assert!(
+        group.contains("aria-invalid=\"true\" aria-describedby=\"birthdate-error\""),
+        "{group}"
+    );
+    // The hint is replaced by the error, not shown next to it.
+    assert!(!body.contains("id=\"birthdate-hint\""), "{body}");
+    assert!(body.contains("id=\"deathdate-hint\""), "{body}");
 }

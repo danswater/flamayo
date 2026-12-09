@@ -225,21 +225,109 @@ pub struct PersonForm {
     /// A gender code; empty (or missing) means Unknown.
     #[serde(default)]
     pub gender: String,
+    /// Birthdate parts: a 4-digit year, a month `1`-`12` and a day `1`-`31`; each may be empty.
     #[serde(default)]
-    pub birthdate: String,
+    pub birth_year: String,
     #[serde(default)]
-    pub deathdate: String,
+    pub birth_month: String,
+    #[serde(default)]
+    pub birth_day: String,
+    /// Deathdate parts, as for the birthdate.
+    #[serde(default)]
+    pub death_year: String,
+    #[serde(default)]
+    pub death_month: String,
+    #[serde(default)]
+    pub death_day: String,
+}
+
+/// Split a stored date into form parts: `("1921", "4", "")` for `1921-04`.
+fn date_parts(date: Option<PartialDate>) -> (String, String, String) {
+    match date {
+        None => Default::default(),
+        Some(PartialDate::Year(y)) => (format!("{y:04}"), String::new(), String::new()),
+        Some(PartialDate::YearMonth(y, m)) => (format!("{y:04}"), m.to_string(), String::new()),
+        Some(PartialDate::Full(d)) => (
+            format!("{:04}", d.year()),
+            d.month().to_string(),
+            d.day().to_string(),
+        ),
+    }
 }
 
 impl From<&Person> for PersonForm {
     fn from(p: &Person) -> Self {
+        let (birth_year, birth_month, birth_day) = date_parts(p.birthdate);
+        let (death_year, death_month, death_day) = date_parts(p.deathdate);
         Self {
             surname: p.surname.clone(),
             given_name: p.given_name.clone(),
             gender: p.gender.code().to_owned(),
-            birthdate: p.birthdate.map(|d| d.to_string()).unwrap_or_default(),
-            deathdate: p.deathdate.map(|d| d.to_string()).unwrap_or_default(),
+            birth_year,
+            birth_month,
+            birth_day,
+            death_year,
+            death_month,
+            death_day,
         }
+    }
+}
+
+/// Month names, January first; the form posts their 1-based position.
+pub const MONTH_NAMES: [&str; 12] = [
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+];
+
+/// One Year / Month / Day group of the form, ready to render.
+#[derive(Debug, Clone)]
+pub struct DateInput<'a> {
+    /// Form field prefix: `birth` or `death`.
+    pub key: &'static str,
+    /// Error slot and element id prefix: `birthdate` or `deathdate`.
+    pub name: &'static str,
+    /// Visible label: `Birthdate` or `Deathdate`.
+    pub label: &'static str,
+    pub year: &'a str,
+    pub month: &'a str,
+    pub day: &'a str,
+    pub error: Option<&'a str>,
+}
+
+/// A submitted month or day part as a number, if it is plain ASCII digits.
+fn part_number(raw: &str) -> Option<u32> {
+    let s = raw.trim();
+    if s.is_empty() || !s.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    s.parse().ok()
+}
+
+impl DateInput<'_> {
+    pub fn month_is(&self, n: &usize) -> bool {
+        part_number(self.month).is_some_and(|m| m as usize == *n)
+    }
+
+    pub fn day_is(&self, n: &u32) -> bool {
+        part_number(self.day) == Some(*n)
+    }
+
+    /// The date the entered parts would be saved as, if they form a valid one.
+    pub fn preview(&self) -> Option<PartialDate> {
+        compose_date(self.label, self.year, self.month, self.day)
+            .ok()
+            .filter(|s| !s.is_empty())
+            .and_then(|s| PartialDate::parse(&s).ok())
     }
 }
 
@@ -250,6 +338,30 @@ impl PersonForm {
             "" => gender.is_unknown(),
             code => code == gender.code(),
         }
+    }
+
+    /// The Birthdate and Deathdate groups, with their entered parts and errors.
+    pub fn date_inputs<'a>(&'a self, errors: &'a FieldErrors) -> [DateInput<'a>; 2] {
+        [
+            DateInput {
+                key: "birth",
+                name: "birthdate",
+                label: "Birthdate",
+                year: &self.birth_year,
+                month: &self.birth_month,
+                day: &self.birth_day,
+                error: errors.birthdate.as_deref(),
+            },
+            DateInput {
+                key: "death",
+                name: "deathdate",
+                label: "Deathdate",
+                year: &self.death_year,
+                month: &self.death_month,
+                day: &self.death_day,
+                error: errors.deathdate.as_deref(),
+            },
+        ]
     }
 }
 
@@ -318,6 +430,42 @@ fn validate_gender(raw: &str) -> Result<Gender, String> {
     }
 }
 
+/// Combine Year / Month / Day parts into `YYYY`, `YYYY-MM` or `YYYY-MM-DD` (empty for no date).
+///
+/// Only the shape is checked here: a 4-digit year, a month 1-12, a day 1-31, and no day without a
+/// month. Real-date, year-range and future checks stay with [`PartialDate::parse`] and `validate`.
+pub fn compose_date(label: &str, year: &str, month: &str, day: &str) -> Result<String, String> {
+    let (year, month, day) = (year.trim(), month.trim(), day.trim());
+    if year.is_empty() {
+        return if month.is_empty() && day.is_empty() {
+            Ok(String::new())
+        } else {
+            Err("Enter a year.".to_owned())
+        };
+    }
+    if month.is_empty() && !day.is_empty() {
+        return Err("Choose a month before a day.".to_owned());
+    }
+    let invalid = || format!("{label} {PartialDateError}.");
+    if year.len() != 4 || !year.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(invalid());
+    }
+    let mut out = year.to_owned();
+    if !month.is_empty() {
+        let m = part_number(month)
+            .filter(|m| (1..=12).contains(m))
+            .ok_or_else(invalid)?;
+        out.push_str(&format!("-{m:02}"));
+        if !day.is_empty() {
+            let d = part_number(day)
+                .filter(|d| (1..=31).contains(d))
+                .ok_or_else(invalid)?;
+            out.push_str(&format!("-{d:02}"));
+        }
+    }
+    Ok(out)
+}
+
 fn validate_date(raw: &str, label: &str, today: NaiveDate) -> Result<Option<PartialDate>, String> {
     let s = raw.trim();
     if s.is_empty() {
@@ -337,10 +485,23 @@ pub fn validate(form: &PersonForm, today: NaiveDate) -> Result<NewPerson, FieldE
     let given_name =
         validate_name(&form.given_name, "Given name").map_err(|e| errors.given_name = Some(e));
     let gender = validate_gender(&form.gender).map_err(|e| errors.gender = Some(e));
-    let birthdate =
-        validate_date(&form.birthdate, "Birthdate", today).map_err(|e| errors.birthdate = Some(e));
-    let deathdate =
-        validate_date(&form.deathdate, "Deathdate", today).map_err(|e| errors.deathdate = Some(e));
+    let date = |label: &str, y: &str, m: &str, d: &str| {
+        compose_date(label, y, m, d).and_then(|s| validate_date(&s, label, today))
+    };
+    let birthdate = date(
+        "Birthdate",
+        &form.birth_year,
+        &form.birth_month,
+        &form.birth_day,
+    )
+    .map_err(|e| errors.birthdate = Some(e));
+    let deathdate = date(
+        "Deathdate",
+        &form.death_year,
+        &form.death_month,
+        &form.death_day,
+    )
+    .map_err(|e| errors.deathdate = Some(e));
 
     if let (Ok(Some(birth)), Ok(Some(death))) = (&birthdate, &deathdate)
         && death.latest() < birth.earliest()
@@ -557,8 +718,9 @@ mod tests {
             surname: " ".into(),
             given_name: "x".repeat(101),
             gender: "X".into(),
-            birthdate: "abc".into(),
-            deathdate: "3000".into(),
+            birth_year: "abc".into(),
+            death_year: "3000".into(),
+            ..Default::default()
         };
         let errs = validate(&form, d(2026, 12, 9)).unwrap_err();
         assert!(errs.surname.is_some());
@@ -586,16 +748,182 @@ mod tests {
         assert!(validate(&bad, today).unwrap_err().surname.is_some());
     }
 
+    /// Split a well-formed `YYYY[-MM[-DD]]` (or empty) string into form parts.
+    fn split(date: &str) -> (String, String, String) {
+        let mut it = date.split('-').map(str::to_owned);
+        (
+            it.next().unwrap_or_default(),
+            it.next()
+                .map(|m| m.trim_start_matches('0').to_owned())
+                .unwrap_or_default(),
+            it.next()
+                .map(|d| d.trim_start_matches('0').to_owned())
+                .unwrap_or_default(),
+        )
+    }
+
+    fn dated_form(birth: &str, death: &str) -> PersonForm {
+        let (birth_year, birth_month, birth_day) = split(birth);
+        let (death_year, death_month, death_day) = split(death);
+        PersonForm {
+            surname: "S".into(),
+            given_name: "G".into(),
+            birth_year,
+            birth_month,
+            birth_day,
+            death_year,
+            death_month,
+            death_day,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn compose_date_cases() {
+        let c = |y: &str, m: &str, d: &str| compose_date("Birthdate", y, m, d);
+        let invalid = Err(format!("Birthdate {PartialDateError}."));
+        // Y1-Y4: full, month only, year only, none.
+        assert_eq!(c("1950", "2", "1"), Ok("1950-02-01".into()));
+        assert_eq!(c(" 1950 ", "02", " 01 "), Ok("1950-02-01".into()));
+        assert_eq!(c("1921", "4", ""), Ok("1921-04".into()));
+        assert_eq!(c("1850", "", ""), Ok("1850".into()));
+        assert_eq!(c("", "", ""), Ok(String::new()));
+        assert_eq!(c(" ", " ", " "), Ok(String::new()));
+        // Y5, Y6: structural errors.
+        assert_eq!(
+            c("1850", "", "12"),
+            Err("Choose a month before a day.".into())
+        );
+        assert_eq!(c("", "4", ""), Err("Enter a year.".into()));
+        assert_eq!(c("", "", "4"), Err("Enter a year.".into()));
+        assert_eq!(c("", "4", "12"), Err("Enter a year.".into()));
+        // Y7: shape is fine, the real-date check is left to PartialDate::parse.
+        assert_eq!(c("1950", "2", "30"), Ok("1950-02-30".into()));
+        assert!(PartialDate::parse("1950-02-30").is_err());
+        // Y8: bad years. "0000" passes the shape and fails the year range in PartialDate::parse.
+        for y in ["185", "abc", "18500", "1850-03", "+850", "１８５０"] {
+            assert_eq!(c(y, "", ""), invalid, "{y:?}");
+        }
+        assert_eq!(c("0000", "", ""), Ok("0000".into()));
+        assert!(PartialDate::parse("0000").is_err());
+        // Y9: tampered selects.
+        for (m, d) in [
+            ("13", ""),
+            ("0", ""),
+            ("x", ""),
+            ("+4", ""),
+            ("-1", ""),
+            ("4", "32"),
+            ("4", "0"),
+            ("4", "x"),
+            ("99999999999", ""),
+        ] {
+            assert_eq!(c("1850", m, d), invalid, "{m:?} {d:?}");
+        }
+    }
+
+    #[test]
+    fn validate_date_parts() {
+        let today = d(2026, 12, 9);
+        let birth = |y: &str, m: &str, day: &str| PersonForm {
+            surname: "S".into(),
+            given_name: "G".into(),
+            birth_year: y.into(),
+            birth_month: m.into(),
+            birth_day: day.into(),
+            ..Default::default()
+        };
+        let ok = |f: PersonForm| {
+            validate(&f, today)
+                .unwrap()
+                .birthdate
+                .map(|d| d.to_string())
+        };
+        let err = |f: PersonForm| validate(&f, today).unwrap_err().birthdate.unwrap();
+        assert_eq!(ok(birth("1950", "2", "1")).as_deref(), Some("1950-02-01"));
+        assert_eq!(ok(birth("1921", "4", "")).as_deref(), Some("1921-04"));
+        assert_eq!(ok(birth("1850", "", "")).as_deref(), Some("1850"));
+        assert_eq!(ok(birth("", "", "")), None);
+        assert_eq!(err(birth("1850", "", "12")), "Choose a month before a day.");
+        assert_eq!(err(birth("", "4", "")), "Enter a year.");
+        let invalid = format!("Birthdate {PartialDateError}.");
+        assert_eq!(err(birth("1950", "2", "30")), invalid);
+        assert_eq!(err(birth("0000", "", "")), invalid);
+        assert_eq!(err(birth("1850", "13", "")), invalid);
+        assert_eq!(
+            err(birth("2027", "", "")),
+            "Birthdate cannot be in the future."
+        );
+        assert_eq!(
+            err(birth("2026", "12", "10")),
+            "Birthdate cannot be in the future."
+        );
+    }
+
+    #[test]
+    fn form_parts_from_person() {
+        let mut p = person("S", "G");
+        p.birthdate = Some(PartialDate::YearMonth(1921, 4));
+        p.deathdate = Some(PartialDate::Full(d(1990, 6, 3)));
+        let f = PersonForm::from(&p);
+        assert_eq!(
+            (
+                f.birth_year.as_str(),
+                f.birth_month.as_str(),
+                f.birth_day.as_str()
+            ),
+            ("1921", "4", "")
+        );
+        assert_eq!(
+            (
+                f.death_year.as_str(),
+                f.death_month.as_str(),
+                f.death_day.as_str()
+            ),
+            ("1990", "6", "3")
+        );
+        p.birthdate = Some(PartialDate::Year(42));
+        p.deathdate = None;
+        let f = PersonForm::from(&p);
+        assert_eq!(
+            (f.birth_year.as_str(), f.birth_month.as_str()),
+            ("0042", "")
+        );
+        assert_eq!(
+            (
+                f.death_year.as_str(),
+                f.death_month.as_str(),
+                f.death_day.as_str()
+            ),
+            ("", "", "")
+        );
+        // Round trip through the composer.
+        let errors = FieldErrors::default();
+        let [birth, death] = f.date_inputs(&errors);
+        assert_eq!(birth.preview(), Some(PartialDate::Year(42)));
+        assert_eq!(death.preview(), None);
+    }
+
+    #[test]
+    fn date_input_selection() {
+        let errors = FieldErrors::default();
+        let f = PersonForm {
+            birth_year: "1921".into(),
+            birth_month: "04".into(),
+            birth_day: "9".into(),
+            ..Default::default()
+        };
+        let [birth, death] = f.date_inputs(&errors);
+        assert!(birth.month_is(&4) && !birth.month_is(&5));
+        assert!(birth.day_is(&9) && !birth.day_is(&1));
+        assert!(!death.month_is(&1) && !death.day_is(&1));
+        assert_eq!(birth.preview(), Some(PartialDate::Full(d(1921, 4, 9))));
+    }
+
     #[test]
     fn validate_date_ranges() {
         let today = d(2026, 12, 9);
-        let form = |b: &str, de: &str| PersonForm {
-            surname: "S".into(),
-            given_name: "G".into(),
-            birthdate: b.into(),
-            deathdate: de.into(),
-            ..Default::default()
-        };
+        let form = |b: &str, de: &str| dated_form(b, de);
         assert!(validate(&form("2026", ""), today).is_ok());
         assert!(validate(&form("2026-12", ""), today).is_ok());
         assert!(validate(&form("2026-12-09", ""), today).is_ok());

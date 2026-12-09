@@ -147,6 +147,19 @@
   .segmented label:has(input:checked) {
     @apply bg-surface font-medium text-fg ring-1 ring-border;
   }
+  /* Date input: Year / Month / Day on one row, also on phones. */
+  .date-split {
+    @apply grid grid-cols-[5.2rem_1fr_4.6rem] gap-1.5;
+  }
+  .date-split select {
+    @apply min-w-0 pr-1 pl-2 tabular-nums;
+  }
+  .date-split select:disabled {
+    @apply cursor-not-allowed bg-bg text-faint;
+  }
+  .date-split[aria-invalid="true"] .input {
+    @apply border-danger focus:ring-danger-border;
+  }
   .segmented label:has(input:focus-visible) {
     @apply outline-2 outline-offset-1 outline-accent;
   }
