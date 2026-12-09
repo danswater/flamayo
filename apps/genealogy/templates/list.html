@@ -27,6 +27,7 @@
       <tr class="border-b border-border bg-bg text-left text-small text-muted [&_th]:font-medium">
         <th scope="col">Surname</th>
         <th scope="col" class="max-md:hidden">Given name</th>
+        <th scope="col" class="max-md:hidden">Gender</th>
         <th scope="col">Born</th>
         <th scope="col" class="max-md:hidden">Died</th>
         <th scope="col"><span class="sr-only">Actions</span></th>
@@ -37,6 +38,7 @@
       <tr id="person-{{ p.id }}" class="border-b border-border-subtle last:border-b-0 hover:bg-row-hover">
         <td><div class="flex items-center gap-2.5"><span class="avatar" aria-hidden="true">{{ p.initials() }}</span><a href="/persons/{{ p.id }}" class="font-medium text-fg hover:text-accent-text">{{ p.surname }}</a></div></td>
         <td class="text-fg-secondary max-md:hidden">{{ p.given_name }}</td>
+        <td class="{% if p.gender.is_unknown() %}text-muted{% else %}text-fg-secondary{% endif %} max-md:hidden">{{ p.gender.label() }}</td>
         <td>{% call m::date(p.birthdate) %}{% endcall %}</td>
         <td class="max-md:hidden">{% call m::date(p.deathdate) %}{% endcall %}</td>
         <td class="text-right whitespace-nowrap">

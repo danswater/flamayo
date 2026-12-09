@@ -34,6 +34,57 @@
       d.addEventListener("htmx:afterSettle", sync);
       d.addEventListener("htmx:historyRestore", sync);
     })(document);
+    // Date input (Year / Month / Day): an enhancement only. The server composes and checks the parts.
+    (function (d) {
+      function pad(n, w) { n = String(n); while (n.length < w) n = "0" + n; return n; }
+      function daysIn(y, m) {
+        var leap = y % 4 === 0 && (y % 100 !== 0 || y % 400 === 0);
+        return m === 2 ? (leap ? 29 : 28) : [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][m - 1];
+      }
+      function bind(field) {
+        if (field.dateBound) return;
+        field.dateBound = true;
+        var yi = field.querySelector('[data-part="y"]'), ms = field.querySelector('[data-part="m"]'),
+            ds = field.querySelector('[data-part="d"]'), pv = field.querySelector("[data-preview]");
+        function yearOk() { return /^\d{4}$/.test(yi.value.trim()) && +yi.value > 0; }
+        function fillDays() {
+          var n = ms.value ? daysIn(yearOk() ? +yi.value : 2000, +ms.value) : 31, keep = ds.value;
+          while (ds.options.length > n + 1) ds.remove(ds.options.length - 1);
+          while (ds.options.length < n + 1) { var k = ds.options.length; ds.add(new Option(String(k), String(k))); }
+          ds.value = keep && +keep <= n ? keep : "";
+        }
+        function sync() {
+          var ok = yearOk();
+          ms.disabled = !ok;
+          if (ms.disabled) ms.value = "";
+          ds.disabled = !ok || !ms.value;
+          if (ds.disabled) ds.value = "";
+          fillDays();
+          var out = "";
+          if (ok) {
+            out = pad(+yi.value.trim(), 4);
+            if (ms.value) { out += "-" + pad(ms.value, 2); if (ds.value) out += "-" + pad(ds.value, 2); }
+          }
+          if (!pv) return;
+          pv.textContent = "";
+          if (!yi.value.trim()) pv.textContent = "Leave empty if unknown. Month and day are optional.";
+          else if (ok) {
+            var b = d.createElement("b"); b.className = "date font-medium"; b.textContent = out;
+            pv.append("Saved as ", b);
+            var prec = out.length === 4 ? "year" : out.length === 7 ? "month" : "";
+            if (prec) { var c = d.createElement("span"); c.className = "chip"; c.textContent = prec; pv.append(c); }
+          }
+        }
+        yi.addEventListener("input", sync);
+        ms.addEventListener("change", sync);
+        ds.addEventListener("change", sync);
+        sync();
+      }
+      function init() { d.querySelectorAll("[data-date]").forEach(bind); }
+      d.addEventListener("DOMContentLoaded", init);
+      d.addEventListener("htmx:afterSettle", init);
+      d.addEventListener("htmx:historyRestore", init);
+    })(document);
   </script>
 </head>
 <body hx-boost="true">
