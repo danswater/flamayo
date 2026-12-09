@@ -90,6 +90,35 @@ impl Ctx {
     }
 }
 
+/// Visible text of an HTML page: tags (with their attributes) become spaces, whitespace collapsed.
+fn text_of(html: &str) -> String {
+    let mut out = String::with_capacity(html.len());
+    let mut in_tag = false;
+    for c in html.chars() {
+        match c {
+            '<' => {
+                in_tag = true;
+                out.push(' ');
+            }
+            '>' if in_tag => in_tag = false,
+            _ if !in_tag => out.push(c),
+            _ => {}
+        }
+    }
+    out.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// The part of `html` from the first `start` up to the next `end` (inclusive).
+fn section<'a>(html: &'a str, start: &str, end: &str) -> &'a str {
+    let from = html
+        .find(start)
+        .unwrap_or_else(|| panic!("{start} missing: {html}"));
+    let len = html[from..]
+        .find(end)
+        .unwrap_or_else(|| panic!("{end} missing after {start}"));
+    &html[from..from + len + end.len()]
+}
+
 /// Assert a 422 that re-renders the form with an error message on `field`.
 fn assert_invalid(res: &TestResponse, field: &str) {
     assert_eq!(
@@ -247,14 +276,19 @@ async fn p1_year_only() {
         (rows[0].3.as_deref(), rows[0].4.as_deref()),
         (Some("1850"), Some("1901"))
     );
+    // Shown as entered, in both date cells of the show page and of the list.
     let page = ctx.server.get(&format!("/persons/{id}")).await.text();
     assert!(
-        page.contains("<dd>1850</dd>") && page.contains("<dd>1901</dd>"),
+        page.contains("<dd><span class=\"date\">1850</span>")
+            && page.contains("<dd><span class=\"date\">1901</span>"),
         "{page}"
     );
     let list = ctx.server.get("/persons").await.text();
     assert!(
-        list.contains("<td>1850</td>") && list.contains("<td>1901</td>"),
+        list.contains("<td><span class=\"date\">1850</span><span class=\"chip\">year</span></td>")
+            && list.contains(
+                "<td class=\"max-md:hidden\"><span class=\"date\">1901</span><span class=\"chip\">year</span></td>"
+            ),
         "{list}"
     );
 }
@@ -265,7 +299,10 @@ async fn p2_year_month() {
     let id = ctx.seed("Lamayo", "Ana", "1850-03", "").await;
     assert_eq!(ctx.rows().await[0].3.as_deref(), Some("1850-03"));
     let page = ctx.server.get(&format!("/persons/{id}")).await.text();
-    assert!(page.contains("<dd>1850-03</dd>"), "{page}");
+    assert!(
+        page.contains("<dd><span class=\"date\">1850-03</span>"),
+        "{page}"
+    );
 }
 
 #[tokio::test]
@@ -429,7 +466,8 @@ async fn assert_not_found_page(res: TestResponse) {
     assert_eq!(res.status_code(), StatusCode::NOT_FOUND);
     let body = res.text();
     assert!(
-        body.contains("<h1>Not found</h1>"),
+        body.contains("<title>Not found · Genealogy</title>")
+            && text_of(&body).contains("Not found That page or person does not exist."),
         "not the 404 page: {body}"
     );
 }
@@ -478,15 +516,15 @@ async fn l1_list_order() {
     ctx.seed("Smith", "a", "", "").await;
     let res = ctx.server.get("/persons").await;
     assert_eq!(res.status_code(), StatusCode::OK);
-    // Collapse whitespace so the check does not depend on template indentation.
-    let body = res.text().split_whitespace().collect::<Vec<_>>().join(" ");
+    // Visible text of each row: avatar initials, surname, given name, two empty dates.
+    let body = text_of(&res.text());
     let pos = |needle: &str| {
         body.find(needle)
-            .unwrap_or_else(|| panic!("{needle} missing"))
+            .unwrap_or_else(|| panic!("{needle} missing: {body}"))
     };
-    let adams = pos(">Adams</a>");
-    let smith_a = pos(">Smith</a></td> <td>a</td>");
-    let smith_b = pos(">smith</a></td> <td>b</td>");
+    let adams = pos("AZ Adams z — —");
+    let smith_a = pos("SA Smith a — —");
+    let smith_b = pos("SB smith b — —");
     assert!(adams < smith_a && smith_a < smith_b, "{body}");
 }
 
@@ -511,4 +549,204 @@ async fn serves_vendored_htmx() {
     assert_eq!(res.status_code(), StatusCode::OK);
     assert_eq!(res.header("content-type"), "text/javascript");
     assert!(res.text().contains("version:\"2.0.11\""));
+}
+
+// ---- Theme ----------------------------------------------------------------
+
+#[tokio::test]
+async fn t1_serves_stylesheet() {
+    let ctx = setup().await;
+    let res = ctx.server.get("/static/app.css").await;
+    assert_eq!(res.status_code(), StatusCode::OK);
+    assert_eq!(res.header("content-type"), "text/css");
+    assert!(res.text().to_ascii_lowercase().contains("#5e6ad2"));
+    let page = ctx.server.get("/persons").await.text();
+    assert!(page.contains("<link rel=\"stylesheet\" href=\"/static/app.css\">"));
+}
+
+#[tokio::test]
+async fn t1b_serves_font() {
+    let ctx = setup().await;
+    let res = ctx
+        .server
+        .get("/static/inter-latin-wght-normal.woff2")
+        .await;
+    assert_eq!(res.status_code(), StatusCode::OK);
+    assert_eq!(res.header("content-type"), "font/woff2");
+    let bytes = res.as_bytes();
+    assert!(bytes.starts_with(b"wOF2"), "not a woff2 file");
+    assert!(
+        res.header("cache-control")
+            .to_str()
+            .unwrap()
+            .contains("max-age=")
+    );
+    let css = ctx.server.get("/static/app.css").await.text();
+    assert!(css.contains("/static/inter-latin-wght-normal.woff2"));
+}
+
+fn chip_date(date: &str, label: &str) -> String {
+    format!("<span class=\"date\">{date}</span><span class=\"chip\">{label}</span>")
+}
+
+#[tokio::test]
+async fn t2_date_chips() {
+    let ctx = setup().await;
+    let partial = ctx.seed("Lamayo", "Ana", "1850", "1901-06").await;
+    let full = ctx.seed("Santos", "Ben", "1950-02-01", "2001-03-04").await;
+    let list = ctx.server.get("/persons").await.text();
+    let show = ctx.server.get(&format!("/persons/{partial}")).await.text();
+    for page in [&list, &show] {
+        assert!(page.contains(&chip_date("1850", "year")), "{page}");
+        assert!(page.contains(&chip_date("1901-06", "month")), "{page}");
+    }
+    let show_full = ctx.server.get(&format!("/persons/{full}")).await.text();
+    for page in [&list, &show_full] {
+        for date in ["1950-02-01", "2001-03-04"] {
+            let plain = format!("<span class=\"date\">{date}</span>");
+            let at = page
+                .find(&plain)
+                .unwrap_or_else(|| panic!("{date}: {page}"));
+            assert!(
+                !page[at + plain.len()..].starts_with("<span class=\"chip\">"),
+                "{date} has a chip"
+            );
+        }
+    }
+    assert_eq!(show_full.matches("class=\"chip\"").count(), 0);
+    assert_eq!(show.matches("class=\"chip\"").count(), 2);
+}
+
+#[tokio::test]
+async fn t3_missing_dates() {
+    let ctx = setup().await;
+    let id = ctx.seed("Lamayo", "Ana", "", "").await;
+    let dash = "<span class=\"dash\">—</span>";
+    let list = ctx.server.get("/persons").await.text();
+    assert!(
+        list.contains(&format!("<td>{dash}</td>"))
+            && list.contains(&format!("<td class=\"max-md:hidden\">{dash}</td>")),
+        "{list}"
+    );
+    let show = ctx.server.get(&format!("/persons/{id}")).await.text();
+    assert_eq!(
+        show.matches(&format!("<dd>{dash}</dd>")).count(),
+        2,
+        "{show}"
+    );
+}
+
+#[tokio::test]
+async fn t4_avatar_initials() {
+    let ctx = setup().await;
+    let id = ctx.seed("Dela Cruz", "maria", "", "").await;
+    let avatar = "<span class=\"avatar\" aria-hidden=\"true\">DM</span>";
+    assert!(ctx.server.get("/persons").await.text().contains(avatar));
+    let show = ctx.server.get(&format!("/persons/{id}")).await.text();
+    assert!(show.contains(avatar), "{show}");
+}
+
+#[tokio::test]
+async fn t5_empty_list() {
+    let ctx = setup().await;
+    let res = ctx.server.get("/persons").await;
+    assert_eq!(res.status_code(), StatusCode::OK);
+    let body = res.text();
+    let main = section(&body, "<main", "</main>");
+    assert!(text_of(main).contains("Start your family tree"), "{main}");
+    assert!(main.contains("href=\"/persons/new\""), "{main}");
+    assert!(text_of(main).contains("Add person"), "{main}");
+    assert!(!body.contains("<table"), "{body}");
+}
+
+#[tokio::test]
+async fn t6_not_found_uses_shell() {
+    let ctx = setup().await;
+    let res = ctx.server.get("/persons/999").await;
+    assert_eq!(res.status_code(), StatusCode::NOT_FOUND);
+    let body = res.text();
+    assert!(body.contains("id=\"sidebar\""), "no shell: {body}");
+    assert!(body.contains("<link rel=\"stylesheet\" href=\"/static/app.css\">"));
+    let main = section(&body, "<main", "</main>");
+    assert!(main.contains(">Not found</h1>"), "{main}");
+    assert!(
+        main.contains("href=\"/persons\">Back to People</a>"),
+        "{main}"
+    );
+}
+
+#[tokio::test]
+async fn t7_form_error_alert() {
+    let ctx = setup().await;
+    let res = ctx.create("", "Ana", "abc", "").await;
+    assert_invalid(&res, "surname");
+    assert_invalid(&res, "birthdate");
+    let body = res.text();
+    let alert = section(&body, "role=\"alert\"", "</div>");
+    assert!(
+        text_of(alert).contains("Please fix the 2 highlighted fields."),
+        "{alert}"
+    );
+    assert_eq!(body.matches("aria-invalid=\"true\"").count(), 2, "{body}");
+    for field in ["surname", "birthdate"] {
+        let input = section(&body, &format!("<input id=\"{field}\""), ">");
+        assert!(
+            input.contains(&format!(
+                "aria-invalid=\"true\" aria-describedby=\"{field}-error\""
+            )),
+            "{input}"
+        );
+    }
+    // Valid fields keep their entered value and are not marked invalid.
+    assert!(body.contains("value=\"Ana\""));
+    let given = section(&body, "<input id=\"given_name\"", ">");
+    assert!(!given.contains("aria-invalid"), "{given}");
+
+    let one = ctx.create("Lamayo", "", "", "").await;
+    assert!(
+        text_of(&one.text()).contains("Please fix the 1 highlighted field."),
+        "{}",
+        one.text()
+    );
+}
+
+#[tokio::test]
+async fn t8_icon_actions_have_names() {
+    let ctx = setup().await;
+    let id = ctx.seed("Dela Cruz", "Maria", "", "").await;
+    let body = ctx.server.get("/persons").await.text();
+    let edit = section(&body, &format!("<a href=\"/persons/{id}/edit\""), ">");
+    assert!(
+        edit.contains("aria-label=\"Edit Maria Dela Cruz\""),
+        "{edit}"
+    );
+    let delete = section(
+        &body,
+        "<button type=\"submit\" class=\"btn-icon",
+        "</button>",
+    );
+    assert!(
+        delete.contains("aria-label=\"Delete Maria Dela Cruz\""),
+        "{delete}"
+    );
+    // The htmx inline delete is unchanged.
+    for attr in [
+        format!("hx-post=\"/persons/{id}/delete\""),
+        "hx-confirm=\"Delete Maria Dela Cruz?\"".to_owned(),
+        "hx-target=\"closest tr\"".to_owned(),
+        "hx-swap=\"outerHTML\"".to_owned(),
+    ] {
+        assert!(delete.contains(&attr), "{attr} missing: {delete}");
+    }
+}
+
+#[tokio::test]
+async fn t9_sidebar_links_work_without_js() {
+    let ctx = setup().await;
+    let body = ctx.server.get("/persons").await.text();
+    let nav = section(&body, "<nav aria-label=\"Main\"", "</nav>");
+    assert!(nav.contains("<a href=\"/persons\""), "{nav}");
+    assert!(nav.contains("<a href=\"/persons/new\""), "{nav}");
+    assert!(!nav.contains("<button"), "{nav}");
+    assert!(body.contains("<body hx-boost=\"true\">"));
 }

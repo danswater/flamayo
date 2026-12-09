@@ -67,6 +67,15 @@ impl PartialDate {
         }
     }
 
+    /// Precision shown as a chip after a partial date: "year", "month", or none for a full date.
+    pub fn precision_label(&self) -> Option<&'static str> {
+        match self {
+            Self::Year(_) => Some("year"),
+            Self::YearMonth(..) => Some("month"),
+            Self::Full(_) => None,
+        }
+    }
+
     /// Last day covered by this date.
     pub fn latest(&self) -> NaiveDate {
         match *self {
@@ -128,6 +137,17 @@ pub struct Person {
     pub updated_at: DateTime<Utc>,
 }
 
+impl Person {
+    /// Avatar initials: first letter of the surname, then of the given name, uppercased.
+    pub fn initials(&self) -> String {
+        [&self.surname, &self.given_name]
+            .iter()
+            .filter_map(|name| name.trim().chars().next())
+            .filter_map(|c| c.to_uppercase().next())
+            .collect()
+    }
+}
+
 /// Raw form input; every field defaults to empty so a missing field is validated, not rejected.
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct PersonForm {
@@ -176,6 +196,19 @@ impl FieldErrors {
             && self.given_name.is_none()
             && self.birthdate.is_none()
             && self.deathdate.is_none()
+    }
+
+    /// Number of fields with an error.
+    pub fn count(&self) -> usize {
+        [
+            &self.surname,
+            &self.given_name,
+            &self.birthdate,
+            &self.deathdate,
+        ]
+        .iter()
+        .filter(|e| e.is_some())
+        .count()
     }
 }
 
@@ -373,6 +406,49 @@ mod tests {
         for s in ["1850", "1850-03", "1850-03-12", "0042", "0042-01-05"] {
             assert_eq!(PartialDate::parse(s).unwrap().to_string(), s);
         }
+    }
+
+    #[test]
+    fn precision_labels() {
+        assert_eq!(PartialDate::Year(1850).precision_label(), Some("year"));
+        assert_eq!(
+            PartialDate::YearMonth(1850, 3).precision_label(),
+            Some("month")
+        );
+        assert_eq!(PartialDate::Full(d(1850, 3, 12)).precision_label(), None);
+    }
+
+    fn person(surname: &str, given_name: &str) -> Person {
+        Person {
+            id: 1,
+            surname: surname.into(),
+            given_name: given_name.into(),
+            birthdate: None,
+            deathdate: None,
+            created_at: Utc::now(),
+            updated_at: Utc::now(),
+        }
+    }
+
+    #[test]
+    fn initials_are_unicode_safe() {
+        assert_eq!(person("Dela Cruz", "maria").initials(), "DM");
+        assert_eq!(person("émile", "Ångström").initials(), "ÉÅ");
+        assert_eq!(person("łukasz", "żaneta").initials(), "ŁŻ");
+        assert_eq!(person("ß", "a").initials(), "SA");
+        assert_eq!(person("李", "小龙").initials(), "李小");
+        assert_eq!(person("", "ana").initials(), "A");
+    }
+
+    #[test]
+    fn counts_field_errors() {
+        assert_eq!(FieldErrors::default().count(), 0);
+        let errs = FieldErrors {
+            surname: Some("x".into()),
+            deathdate: Some("y".into()),
+            ..Default::default()
+        };
+        assert_eq!(errs.count(), 2);
     }
 
     #[test]
