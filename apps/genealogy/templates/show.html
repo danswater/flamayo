@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}{{ person.given_name }} {{ person.surname }}{% endblock %}
+{% block content %}
+<h1>{{ person.given_name }} {{ person.surname }}</h1>
+<dl>
+  <dt>Surname</dt><dd>{{ person.surname }}</dd>
+  <dt>Given name</dt><dd>{{ person.given_name }}</dd>
+  <dt>Birthdate</dt><dd>{% if let Some(d) = person.birthdate %}{{ d }}{% else %}—{% endif %}</dd>
+  <dt>Deathdate</dt><dd>{% if let Some(d) = person.deathdate %}{{ d }}{% else %}—{% endif %}</dd>
+  <dt>Created</dt><dd>{{ person.created_at.format("%Y-%m-%d %H:%M UTC") }}</dd>
+  <dt>Updated</dt><dd>{{ person.updated_at.format("%Y-%m-%d %H:%M UTC") }}</dd>
+</dl>
+<div class="actions">
+  <a href="/persons/{{ person.id }}/edit">Edit</a>
+  <form class="inline" method="post" action="/persons/{{ person.id }}/delete"
+        hx-confirm="Delete {{ person.given_name }} {{ person.surname }}?">
+    <button type="submit">Delete</button>
+  </form>
+  · <a href="/persons">Back to list</a>
+</div>
+{% endblock %}

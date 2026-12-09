@@ -1,0 +1,19 @@
+{
+  "name": "genealogy",
+  "private": true,
+  "scripts": {
+    "build": "cargo build --release",
+    "test": "cargo test",
+    "lint": "cargo clippy --all-targets -- -D warnings",
+    "dev": "cargo run"
+  },
+  "nx": {
+    "targets": {
+      "build": {
+        "outputs": [
+          "{projectRoot}/target/release/genealogy"
+        ]
+      }
+    }
+  }
+}

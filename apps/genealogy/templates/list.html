@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}People{% endblock %}
+{% block content %}
+<h1>People</h1>
+<p><a href="/persons/new">Add person</a></p>
+{% if persons.is_empty() %}
+<p>No people yet.</p>
+{% else %}
+<table>
+  <thead>
+    <tr><th scope="col">Surname</th><th scope="col">Given name</th><th scope="col">Born</th><th scope="col">Died</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr>
+  </thead>
+  <tbody>
+    {% for p in persons %}
+    <tr id="person-{{ p.id }}">
+      <td><a href="/persons/{{ p.id }}">{{ p.surname }}</a></td>
+      <td>{{ p.given_name }}</td>
+      <td>{% if let Some(d) = p.birthdate %}{{ d }}{% endif %}</td>
+      <td>{% if let Some(d) = p.deathdate %}{{ d }}{% endif %}</td>
+      <td>
+        <a href="/persons/{{ p.id }}/edit">Edit</a>
+        <form class="inline" method="post" action="/persons/{{ p.id }}/delete">
+          <button type="submit"
+                  hx-post="/persons/{{ p.id }}/delete"
+                  hx-confirm="Delete {{ p.given_name }} {{ p.surname }}?"
+                  hx-target="closest tr"
+                  hx-swap="outerHTML">Delete</button>
+        </form>
+      </td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+{% endblock %}

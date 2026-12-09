@@ -10,3 +10,7 @@ dist
 # BMad: per-user state and generated render cache
 _bmad/custom/*.user.toml
 _bmad/render/
+
+# genealogy app (Rust)
+apps/genealogy/target/
+apps/genealogy/*.db*

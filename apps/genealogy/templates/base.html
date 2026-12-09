@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Genealogy{% endblock %} · Genealogy</title>
+  <meta name="htmx-config" content='{"responseHandling":[{"code":"204","swap":false},{"code":"[23]..","swap":true},{"code":"(422|404)","swap":true},{"code":"[45]..","swap":false,"error":true}]}'>
+  <script src="/static/htmx.min.js"></script>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 48rem; margin: 2rem auto; padding: 0 1rem; line-height: 1.5; }
+    table { border-collapse: collapse; width: 100%; }
+    th, td { text-align: left; padding: .35rem .5rem; border-bottom: 1px solid #ddd; }
+    form.inline { display: inline; margin: 0; }
+    .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+    .field { margin-bottom: 1rem; }
+    .field label { display: block; font-weight: 600; }
+    .error { color: #b00020; margin: .25rem 0 0; }
+    input[aria-invalid="true"] { border-color: #b00020; }
+  </style>
+</head>
+<body hx-boost="true">
+  <header><nav><a href="/persons">People</a> · <a href="/persons/new">Add person</a></nav></header>
+  <main>
+{% block content %}{% endblock %}
+  </main>
+</body>
+</html>

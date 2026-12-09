@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block title %}{{ title }}{% endblock %}
+{% block content %}
+<h1>{{ title }}</h1>
+{% if !errors.is_empty() %}
+<p class="error" role="alert">Please correct the highlighted fields.</p>
+{% endif %}
+<form method="post" action="{{ action }}" novalidate>
+  <div class="field">
+    <label for="surname">Surname</label>
+    <input id="surname" name="surname" type="text" required value="{{ form.surname }}"
+           {% if errors.surname.is_some() %}aria-invalid="true" aria-describedby="surname-error"{% endif %}>
+    {% if let Some(e) = errors.surname %}<p class="error" id="surname-error">{{ e }}</p>{% endif %}
+  </div>
+  <div class="field">
+    <label for="given_name">Given name</label>
+    <input id="given_name" name="given_name" type="text" required value="{{ form.given_name }}"
+           {% if errors.given_name.is_some() %}aria-invalid="true" aria-describedby="given_name-error"{% endif %}>
+    {% if let Some(e) = errors.given_name %}<p class="error" id="given_name-error">{{ e }}</p>{% endif %}
+  </div>
+  <div class="field">
+    <label for="birthdate">Birthdate</label>
+    <input id="birthdate" name="birthdate" type="text" inputmode="numeric" pattern="\d{4}(-\d{2}(-\d{2})?)?" placeholder="YYYY, YYYY-MM or YYYY-MM-DD" value="{{ form.birthdate }}"
+           {% if errors.birthdate.is_some() %}aria-invalid="true" aria-describedby="birthdate-error"{% endif %}>
+    {% if let Some(e) = errors.birthdate %}<p class="error" id="birthdate-error">{{ e }}</p>{% endif %}
+  </div>
+  <div class="field">
+    <label for="deathdate">Deathdate</label>
+    <input id="deathdate" name="deathdate" type="text" inputmode="numeric" pattern="\d{4}(-\d{2}(-\d{2})?)?" placeholder="YYYY, YYYY-MM or YYYY-MM-DD" value="{{ form.deathdate }}"
+           {% if errors.deathdate.is_some() %}aria-invalid="true" aria-describedby="deathdate-error"{% endif %}>
+    {% if let Some(e) = errors.deathdate %}<p class="error" id="deathdate-error">{{ e }}</p>{% endif %}
+  </div>
+  <button type="submit">Save</button>
+  <a href="{{ cancel }}">Cancel</a>
+</form>
+{% endblock %}
