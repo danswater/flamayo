@@ -6,3 +6,7 @@ dist
 .env
 .env.*
 .DS_Store
+
+# BMad: per-user state and generated render cache
+_bmad/custom/*.user.toml
+_bmad/render/
