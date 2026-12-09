@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% import "macros.html" as m %}
+{% block title %}{{ person.given_name }} {{ person.surname }}{% endblock %}
+{% block nav_people %}is-active{% endblock %}
+{% block crumbs %}<a href="/persons" class="hover:text-fg">People</a> / <span class="font-medium text-fg" aria-current="page">{{ person.given_name }} {{ person.surname }}</span>{% endblock %}
+{% block content %}
+<div class="mb-4 flex flex-wrap items-end justify-between gap-4">
+  <div class="flex min-w-0 items-center gap-3">
+    <span class="avatar" aria-hidden="true">{{ person.initials() }}</span>
+    <h1 class="min-w-0 text-title font-semibold break-words">{{ person.given_name }} {{ person.surname }}</h1>
+  </div>
+  <div class="flex gap-2">
+    <a class="btn" href="/persons/{{ person.id }}/edit">{% call m::icon_edit() %}{% endcall %}Edit</a>
+    <form method="post" action="/persons/{{ person.id }}/delete"
+          hx-confirm="Delete {{ person.given_name }} {{ person.surname }}?">
+      <button type="submit" class="btn btn-danger">{% call m::icon_delete() %}{% endcall %}Delete</button>
+    </form>
+  </div>
+</div>
+<div class="card max-w-form">
+  <dl class="divide-y divide-border-subtle [&>div]:grid [&>div]:grid-cols-[8rem_minmax(0,1fr)] [&>div]:gap-4 [&>div]:px-form-pad [&>div]:py-2.5 [&_dt]:text-muted [&_dd]:break-words">
+    <div><dt>Surname</dt><dd>{{ person.surname }}</dd></div>
+    <div><dt>Given name</dt><dd>{{ person.given_name }}</dd></div>
+    <div><dt>Birthdate</dt><dd>{% call m::date(person.birthdate) %}{% endcall %}</dd></div>
+    <div><dt>Deathdate</dt><dd>{% call m::date(person.deathdate) %}{% endcall %}</dd></div>
+    <div><dt>Created</dt><dd class="text-fg-secondary tabular-nums">{{ person.created_at.format("%Y-%m-%d %H:%M UTC") }}</dd></div>
+    <div><dt>Updated</dt><dd class="text-fg-secondary tabular-nums">{{ person.updated_at.format("%Y-%m-%d %H:%M UTC") }}</dd></div>
+  </dl>
+</div>
+{% endblock %}

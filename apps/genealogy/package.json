@@ -1,0 +1,27 @@
+{
+  "name": "genealogy",
+  "private": true,
+  "scripts": {
+    "font": "cp node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2 static/",
+    "css": "pnpm font && tailwindcss -i styles/app.css -o static/app.css --minify",
+    "css:watch": "tailwindcss -i styles/app.css -o static/app.css --watch",
+    "build": "pnpm css && cargo build --release",
+    "test": "cargo test",
+    "lint": "cargo clippy --all-targets -- -D warnings",
+    "dev": "pnpm css && cargo run"
+  },
+  "nx": {
+    "targets": {
+      "build": {
+        "outputs": [
+          "{projectRoot}/target/release/genealogy"
+        ]
+      }
+    }
+  },
+  "devDependencies": {
+    "@fontsource-variable/inter": "^5.3.1",
+    "@tailwindcss/cli": "^4.3.5",
+    "tailwindcss": "^4.3.5"
+  }
+}

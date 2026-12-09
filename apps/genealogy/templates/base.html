@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Genealogy{% endblock %} · Genealogy</title>
+  <meta name="htmx-config" content='{"responseHandling":[{"code":"204","swap":false},{"code":"[23]..","swap":true},{"code":"(422|404)","swap":true},{"code":"[45]..","swap":false,"error":true}]}'>
+  <link rel="preload" href="/static/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/static/app.css">
+  <script src="/static/htmx.min.js"></script>
+  <script>
+    // Sidebar collapse (desktop) and drawer (< 768px). State lives on <html>, which hx-boost never swaps.
+    (function (d) {
+      var html = d.documentElement, store = window.localStorage;
+      html.classList.add("js");
+      try { if (store.getItem("sidebar") === "collapsed") html.classList.add("sb-collapsed"); } catch (e) {}
+      function sync() {
+        var b = d.querySelector("[data-collapse]");
+        if (b) b.setAttribute("aria-pressed", html.classList.contains("sb-collapsed"));
+        html.classList.remove("drawer-open");
+      }
+      d.addEventListener("click", function (e) {
+        var t = e.target.closest("[data-collapse],[data-drawer-open],[data-drawer-close]");
+        if (!t) return;
+        e.preventDefault();
+        if (t.hasAttribute("data-collapse")) {
+          var c = html.classList.toggle("sb-collapsed");
+          try { store.setItem("sidebar", c ? "collapsed" : "expanded"); } catch (err) {}
+          sync();
+        } else html.classList.toggle("drawer-open", t.hasAttribute("data-drawer-open"));
+      });
+      d.addEventListener("keydown", function (e) { if (e.key === "Escape") html.classList.remove("drawer-open"); });
+      d.addEventListener("DOMContentLoaded", sync);
+      d.addEventListener("htmx:afterSettle", sync);
+      d.addEventListener("htmx:historyRestore", sync);
+    })(document);
+  </script>
+</head>
+<body hx-boost="true">
+  <a href="#main" class="sr-only rounded-md bg-surface px-3 py-2 focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50">Skip to content</a>
+  <div class="md:flex">
+    <aside id="sidebar" class="peer flex flex-col gap-0.5 overflow-hidden border-r border-border bg-sidebar p-2.5 md:sticky md:top-0 md:h-dvh md:w-sidebar md:shrink-0 md:transition-[width] md:collapsed:w-sidebar-collapsed max-md:invisible max-md:fixed max-md:inset-y-0 max-md:left-0 max-md:z-40 max-md:w-drawer max-md:-translate-x-full max-md:shadow-drawer max-md:transition-transform max-md:target:visible max-md:target:translate-x-0 drawer-open:max-md:visible drawer-open:max-md:translate-x-0">
+      <div class="flex items-center gap-2.5 px-2 pt-1.5 pb-3.5 text-brand font-semibold whitespace-nowrap">
+        <span class="grid size-6 shrink-0 place-items-center rounded-md bg-accent text-accent-fg">
+          <svg class="size-3.5" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="8" cy="3.5" r="1.8"/><circle cx="3.5" cy="12.5" r="1.8"/><circle cx="12.5" cy="12.5" r="1.8"/><path d="M8 5.3v3.2M8 8.5H3.5v2.2M8 8.5h4.5v2.2"/></svg>
+        </span>
+        <span class="md:collapsed:sr-only">Genealogy</span>
+      </div>
+      <div class="px-2 pt-3 pb-1 text-[11px] tracking-[.06em] whitespace-nowrap text-muted uppercase md:collapsed:hidden">Records</div>
+      <nav aria-label="Main" class="flex flex-col gap-0.5">
+        <a href="/persons" title="People" class="nav-item {% block nav_people %}{% endblock %}">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="6" cy="5.5" r="2.5"/><path d="M1.5 13.5c.6-2.4 2.4-3.6 4.5-3.6s3.9 1.2 4.5 3.6"/><path d="M11 3.2a2.4 2.4 0 0 1 0 4.6M12.5 9.9c1 .5 1.7 1.6 2 3.6"/></svg>
+          <span class="md:collapsed:sr-only">People</span>
+        </a>
+        <a href="/persons/new" title="Add person" class="nav-item {% block nav_add %}{% endblock %}">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg>
+          <span class="md:collapsed:sr-only">Add person</span>
+        </a>
+      </nav>
+      <div class="mt-auto">
+        <button type="button" data-collapse aria-controls="sidebar" aria-pressed="false" title="Collapse sidebar" class="nav-item hidden cursor-pointer border-0 bg-transparent text-muted js:md:flex">
+          <svg class="transition-transform md:collapsed:rotate-180" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="2"/><path d="M6 2.5v11M10.5 6 8.5 8l2 2"/></svg>
+          <span class="md:collapsed:sr-only">Collapse</span>
+        </button>
+      </div>
+    </aside>
+    <a href="#" data-drawer-close tabindex="-1" aria-label="Close menu" class="fixed inset-0 z-30 hidden bg-scrim max-md:peer-target:block drawer-open:max-md:block"></a>
+    <div class="min-w-0 flex-1">
+      <header class="sticky top-0 z-20 flex h-topbar items-center gap-3 border-b border-border bg-bg px-page-x">
+        <a href="#sidebar" data-drawer-open aria-controls="sidebar" aria-label="Open menu" class="grid size-8 shrink-0 place-items-center rounded-md border border-border text-fg md:hidden">
+          <svg class="size-4" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M2.5 4h11M2.5 8h11M2.5 12h11"/></svg>
+        </a>
+        <nav aria-label="Breadcrumb" class="min-w-0 truncate text-muted">{% block crumbs %}{% endblock %}</nav>
+      </header>
+      <main id="main" class="px-page-x py-page-y">
+{% block content %}{% endblock %}
+      </main>
+    </div>
+  </div>
+</body>
+</html>

@@ -1,0 +1,19 @@
+{% macro date(value) -%}
+{% if let Some(d) = value %}<span class="date">{{ d }}</span>{% if let Some(label) = d.precision_label() %}<span class="chip">{{ label }}</span>{% endif %}{% else %}<span class="dash">—</span>{% endif %}
+{%- endmacro %}
+
+{% macro empty_icon() -%}
+<svg class="mx-auto size-11 text-faint" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="24" cy="10" r="5"/><circle cx="11" cy="38" r="5"/><circle cx="37" cy="38" r="5"/><path d="M24 15v9M24 24H11v9M24 24h13v9" stroke-dasharray="3 3"/></svg>
+{%- endmacro %}
+
+{% macro icon_plus() -%}
+<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg>
+{%- endmacro %}
+
+{% macro icon_edit() -%}
+<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M10.5 2.5 13.5 5.5 6 13H3v-3z"/></svg>
+{%- endmacro %}
+
+{% macro icon_delete() -%}
+<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5"/></svg>
+{%- endmacro %}

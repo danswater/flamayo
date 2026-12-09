@@ -1,0 +1,146 @@
+/* Linear Light admin theme (see DESIGN.md). Source for the generated static/app.css:
+   run `pnpm css` after changing this file or any template's classes. */
+@import "tailwindcss";
+@source "../templates";
+
+/* Inter Variable, latin subset, served by the app (copied by `pnpm font`). */
+@font-face {
+  font-family: "Inter Variable";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url(/static/inter-latin-wght-normal.woff2) format("woff2-variations");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304,
+    U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* Shell state, set on <html> by the inline script in base.html. */
+@custom-variant js (&:where(.js *));
+@custom-variant collapsed (&:where(.sb-collapsed *));
+@custom-variant drawer-open (&:where(.drawer-open *));
+
+@theme {
+  /* Only the DESIGN.md palette is available. */
+  --color-*: initial;
+  --color-bg: #fbfbfc;
+  --color-surface: #ffffff;
+  --color-sidebar: #f4f4f6;
+  --color-fg: #1b1c1f;
+  --color-fg-secondary: #3c3f44;
+  --color-muted: #6b6f76;
+  --color-faint: #b4b7bd;
+  --color-border: #e3e4e8;
+  --color-border-subtle: #eeeff2;
+  --color-input-border: #dcdde2;
+  --color-hover: #ebebef;
+  --color-row-hover: #f7f7f9;
+  --color-nav-active: #e6e6eb;
+  --color-accent: #5e6ad2;
+  --color-accent-fg: #ffffff;
+  --color-accent-text: #4f5bc4;
+  --color-accent-soft: #eef0fb;
+  --color-avatar-bg: #e8e9fb;
+  --color-danger: #c43c3c;
+  --color-danger-soft: #fdf2f2;
+  --color-danger-border: #f3d1d1;
+  --color-ring: rgb(94 106 210 / 0.18);
+  --color-scrim: rgb(15 15 20 / 0.35);
+
+  --font-sans: "Inter Variable", Inter, "SF Pro Text", system-ui, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
+
+  --text-ui: 13px;
+  --text-ui--line-height: 1.5;
+  --text-small: 12px;
+  --text-chip: 10.5px;
+  --text-avatar: 11px;
+  --text-brand: 15px;
+  --text-title: 18px;
+  --text-title--line-height: 1.15;
+  --text-title--letter-spacing: -0.01em;
+
+  --radius-*: initial;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+
+  --shadow-*: initial;
+  --shadow-drawer: 0 10px 40px rgb(0 0 0 / 0.18);
+
+  --spacing-sidebar: 232px;
+  --spacing-sidebar-collapsed: 60px;
+  --spacing-drawer: 248px;
+  --spacing-topbar: 48px;
+  --spacing-page-x: 24px;
+  --spacing-page-y: 20px;
+  --spacing-cell-x: 14px;
+  --spacing-cell-y: 9px;
+  --spacing-control-x: 13px;
+  --spacing-control-y: 6px;
+  --spacing-form-pad: 24px;
+  --spacing-avatar: 26px;
+  --container-form: 560px;
+}
+
+@layer base {
+  html {
+    @apply bg-bg font-sans text-fg antialiased;
+  }
+  body {
+    @apply text-ui;
+  }
+  :focus-visible {
+    @apply outline-2 outline-offset-1 outline-accent;
+  }
+}
+
+@layer components {
+  .card {
+    @apply rounded-lg border border-border bg-surface;
+  }
+  .btn {
+    @apply inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-border bg-surface px-control-x py-control-y font-medium whitespace-nowrap text-fg no-underline hover:bg-hover;
+  }
+  .btn svg {
+    @apply size-3.5 shrink-0;
+  }
+  .btn-primary {
+    @apply border-accent bg-accent text-accent-fg hover:border-accent-text hover:bg-accent-text;
+  }
+  .btn-danger {
+    @apply hover:text-danger;
+  }
+  .btn-icon {
+    @apply inline-grid size-7 cursor-pointer place-items-center rounded-md border-0 bg-transparent text-muted hover:bg-hover hover:text-fg;
+  }
+  .btn-icon svg {
+    @apply size-4;
+  }
+  .btn-icon.btn-danger {
+    @apply hover:text-danger;
+  }
+  .input {
+    @apply w-full rounded-md border border-input-border bg-surface px-2.5 py-1.5 text-fg outline-none focus:border-accent focus:ring-3 focus:ring-ring aria-[invalid=true]:border-danger aria-[invalid=true]:focus:ring-danger-border;
+  }
+  .date {
+    @apply whitespace-nowrap text-fg-secondary tabular-nums;
+  }
+  .chip {
+    @apply ml-1.5 inline-block rounded-full bg-accent-soft px-1.5 align-[1px] text-chip font-medium text-accent-text;
+  }
+  .dash {
+    @apply text-faint;
+  }
+  .avatar {
+    @apply inline-grid size-avatar shrink-0 place-items-center rounded-full bg-avatar-bg text-avatar font-semibold text-accent-text;
+  }
+}
+
+@layer components {
+  .nav-item {
+    @apply flex w-full items-center gap-2.5 rounded-md px-2 py-[5px] whitespace-nowrap text-fg-secondary no-underline hover:bg-hover [&.is-active]:bg-nav-active [&.is-active]:font-medium [&.is-active]:text-fg;
+  }
+  .nav-item svg {
+    @apply size-4 shrink-0 opacity-80;
+  }
+}

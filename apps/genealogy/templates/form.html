@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block title %}{{ title }}{% endblock %}
+{% block nav_people %}{% if action != "/persons" %}is-active{% endif %}{% endblock %}
+{% block nav_add %}{% if action == "/persons" %}is-active{% endif %}{% endblock %}
+{% block crumbs %}<a href="/persons" class="hover:text-fg">People</a> / <span class="font-medium text-fg" aria-current="page">{{ title }}</span>{% endblock %}
+{% block content %}
+<div class="mb-4">
+  <h1 class="text-title font-semibold">{{ title }}</h1>
+</div>
+<div class="card max-w-form p-form-pad">
+  {% if !errors.is_empty() %}
+  <div class="mb-4 flex items-start gap-2.5 rounded-md border border-danger-border bg-danger-soft px-3 py-2.5 text-danger" role="alert">
+    <svg class="mt-0.5 size-4 shrink-0" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="8" cy="8" r="6.5"/><path d="M8 4.8v3.7M8 11h.01"/></svg>
+    <div>Please fix the {{ errors.count() }} highlighted field{% if errors.count() != 1 %}s{% endif %}.</div>
+  </div>
+  {% endif %}
+  <form method="post" action="{{ action }}" novalidate>
+    <div class="grid gap-x-4 md:grid-cols-2 [&_label]:mb-1 [&_label]:block [&_label]:font-medium">
+      <div class="mb-4">
+        <label for="surname">Surname</label>
+        <input id="surname" name="surname" type="text" required class="input" value="{{ form.surname }}"
+               {% if errors.surname.is_some() %}aria-invalid="true" aria-describedby="surname-error"{% endif %}>
+        {% if let Some(e) = errors.surname %}<p class="mt-1 text-small text-danger" id="surname-error">{{ e }}</p>{% endif %}
+      </div>
+      <div class="mb-4">
+        <label for="given_name">Given name</label>
+        <input id="given_name" name="given_name" type="text" required class="input" value="{{ form.given_name }}"
+               {% if errors.given_name.is_some() %}aria-invalid="true" aria-describedby="given_name-error"{% endif %}>
+        {% if let Some(e) = errors.given_name %}<p class="mt-1 text-small text-danger" id="given_name-error">{{ e }}</p>{% endif %}
+      </div>
+      <div class="mb-4">
+        <label for="birthdate">Birthdate</label>
+        <input id="birthdate" name="birthdate" type="text" inputmode="numeric" pattern="\d{4}(-\d{2}(-\d{2})?)?" class="input tabular-nums" value="{{ form.birthdate }}"
+               {% if errors.birthdate.is_some() %}aria-invalid="true" aria-describedby="birthdate-error"{% else %}aria-describedby="birthdate-hint"{% endif %}>
+        {% if let Some(e) = errors.birthdate %}<p class="mt-1 text-small text-danger" id="birthdate-error">{{ e }}</p>{% else %}<p class="mt-1 text-small text-muted" id="birthdate-hint">YYYY, YYYY-MM or YYYY-MM-DD</p>{% endif %}
+      </div>
+      <div class="mb-4">
+        <label for="deathdate">Deathdate</label>
+        <input id="deathdate" name="deathdate" type="text" inputmode="numeric" pattern="\d{4}(-\d{2}(-\d{2})?)?" class="input tabular-nums" value="{{ form.deathdate }}"
+               {% if errors.deathdate.is_some() %}aria-invalid="true" aria-describedby="deathdate-error"{% else %}aria-describedby="deathdate-hint"{% endif %}>
+        {% if let Some(e) = errors.deathdate %}<p class="mt-1 text-small text-danger" id="deathdate-error">{{ e }}</p>{% else %}<p class="mt-1 text-small text-muted" id="deathdate-hint">YYYY, YYYY-MM or YYYY-MM-DD</p>{% endif %}
+      </div>
+    </div>
+    <div class="mt-1 flex gap-2 border-t border-border-subtle pt-4">
+      <button type="submit" class="btn btn-primary">Save</button>
+      <a class="btn" href="{{ cancel }}">Cancel</a>
+    </div>
+  </form>
+</div>
+{% endblock %}
